@@ -1,5 +1,119 @@
+const PRIMARY_BIN = "https://extendsclass.com/api/json-storage/bin/fbcbeeb";
+
+function parseExtendsClassJson(rawText) {
+  if (!rawText || typeof rawText !== 'string') {
+    throw new Error('Empty upstream response');
+  }
+  const trimmed = rawText.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch (_) {
+    // ExtendsClass appends <!doctypehtml>... after the JSON payload
+    const htmlIdx = trimmed.search(/<!doctype|<html/i);
+    if (htmlIdx > 0) {
+      const jsonPart = trimmed.slice(0, htmlIdx).trim();
+      return JSON.parse(jsonPart);
+    }
+    // Fallback: extract top-level balanced JSON object
+    const start = trimmed.indexOf('{');
+    if (start >= 0) {
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      for (let i = start; i < trimmed.length; i++) {
+        const ch = trimmed[i];
+        if (esc) { esc = false; continue; }
+        if (ch === '\\' && inStr) { esc = true; continue; }
+        if (ch === '"') { inStr = !inStr; continue; }
+        if (!inStr) {
+          if (ch === '{') depth++;
+          else if (ch === '}') {
+            depth--;
+            if (depth === 0) {
+              return JSON.parse(trimmed.slice(start, i + 1));
+            }
+          }
+        }
+      }
+    }
+    throw new Error('Could not extract valid JSON from upstream');
+  }
+}
+
+async function fetchCurrentCloudState() {
+  const response = await fetch(`${PRIMARY_BIN}?t=${Date.now()}`, {
+    headers: {
+      'Accept': 'application/json',
+      'Cache-Control': 'no-cache, no-store',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+    }
+  });
+  if (!response.ok) {
+    throw new Error(`Upstream GET status ${response.status}`);
+  }
+  const rawText = await response.text();
+  return parseExtendsClassJson(rawText);
+}
+
+function mergeLeads(existingLeads = [], incomingLeads = [], deletedIdsSet = new Set()) {
+  const map = new Map();
+
+  const isBlacklisted = (l) => {
+    if (!l || !l.id) return true;
+    if (deletedIdsSet.has(l.id)) return true;
+    if (l.id === 'LEAD-123456') return true;
+    if (l.name && l.name.toLowerCase().includes('manjit singh')) return true;
+    return false;
+  };
+
+  for (const item of existingLeads) {
+    if (!isBlacklisted(item)) {
+      map.set(item.id, item);
+    }
+  }
+
+  for (const item of incomingLeads) {
+    if (isBlacklisted(item)) continue;
+    const prev = map.get(item.id);
+    if (!prev) {
+      map.set(item.id, item);
+    } else {
+      const prevTime = new Date(prev.updatedAt || prev.createdAt || 0).getTime();
+      const incTime = new Date(item.updatedAt || item.createdAt || 0).getTime();
+      // Merge while letting newer update win, and preserve non-empty media
+      const newer = incTime >= prevTime ? { ...prev, ...item } : { ...item, ...prev };
+      if ((!newer.images || newer.images.length === 0) && prev.images && prev.images.length > 0) {
+        newer.images = prev.images;
+      }
+      if (!newer.videoFile && prev.videoFile) {
+        newer.videoFile = prev.videoFile;
+      }
+      map.set(item.id, newer);
+    }
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+    .slice(0, 40);
+}
+
+function mergeProperties(existingProps = [], incomingProps = [], deletedPropIdsSet = new Set()) {
+  const map = new Map();
+  for (const p of existingProps) {
+    if (p && p.id && !deletedPropIdsSet.has(p.id)) {
+      map.set(p.id, p);
+    }
+  }
+  for (const p of incomingProps) {
+    if (p && p.id && !deletedPropIdsSet.has(p.id)) {
+      const prev = map.get(p.id);
+      map.set(p.id, prev ? { ...prev, ...p } : p);
+    }
+  }
+  return Array.from(map.values()).slice(0, 25);
+}
+
 export default async function handler(req, res) {
-  // CORS Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -9,21 +123,25 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
-  const PRIMARY_BIN = "https://extendsclass.com/api/json-storage/bin/fbcbeeb";
-
   if (req.method === 'GET') {
     try {
-      const response = await fetch(PRIMARY_BIN, {
-        headers: { 'Cache-Control': 'no-cache' }
+      const data = await fetchCurrentCloudState();
+      return res.status(200).json({
+        leads: Array.isArray(data.leads) ? data.leads : [],
+        properties: Array.isArray(data.properties) ? data.properties : [],
+        deletedIds: Array.isArray(data.deletedIds) ? data.deletedIds : [],
+        deletedPropertyIds: Array.isArray(data.deletedPropertyIds) ? data.deletedPropertyIds : [],
+        updatedAt: data.updatedAt || null,
+        syncOk: true
       });
-      if (!response.ok) {
-        return res.status(200).json({ leads: [], properties: [], _error: `Upstream GET status ${response.status}` });
-      }
-      const data = await response.json();
-      return res.status(200).json(data);
     } catch (err) {
       console.error("API Sync GET Error:", err);
-      return res.status(200).json({ leads: [], properties: [], _error: err.message });
+      return res.status(502).json({
+        leads: [],
+        properties: [],
+        syncOk: false,
+        _error: err.message
+      });
     }
   }
 
@@ -33,13 +151,62 @@ export default async function handler(req, res) {
       if (typeof bodyData === 'string') {
         try { bodyData = JSON.parse(bodyData); } catch (e) {}
       }
+      if (!bodyData || typeof bodyData !== 'object') {
+        return res.status(400).json({ success: false, error: 'Invalid JSON body' });
+      }
 
-      // Safeguard size for upstream storage
-      const payloadStr = JSON.stringify(bodyData);
-      
+      // Fetch current cloud state first so devices never overwrite each other
+      let existing = { leads: [], properties: [], deletedIds: [], deletedPropertyIds: [] };
+      try {
+        existing = await fetchCurrentCloudState();
+      } catch (readErr) {
+        console.warn("Could not read existing cloud state before merge:", readErr.message);
+      }
+
+      const deletedIdsSet = new Set([
+        ...(Array.isArray(existing.deletedIds) ? existing.deletedIds : []),
+        ...(Array.isArray(bodyData.deletedIds) ? bodyData.deletedIds : [])
+      ]);
+
+      const deletedPropIdsSet = new Set([
+        ...(Array.isArray(existing.deletedPropertyIds) ? existing.deletedPropertyIds : []),
+        ...(Array.isArray(bodyData.deletedPropertyIds) ? bodyData.deletedPropertyIds : [])
+      ]);
+
+      const mergedLeads = mergeLeads(
+        Array.isArray(existing.leads) ? existing.leads : [],
+        Array.isArray(bodyData.leads) ? bodyData.leads : [],
+        deletedIdsSet
+      );
+
+      const mergedProps = mergeProperties(
+        Array.isArray(existing.properties) ? existing.properties : [],
+        Array.isArray(bodyData.properties) ? bodyData.properties : [],
+        deletedPropIdsSet
+      );
+
+      let mergedPayload = {
+        leads: mergedLeads,
+        properties: mergedProps,
+        deletedIds: Array.from(deletedIdsSet).slice(-100),
+        deletedPropertyIds: Array.from(deletedPropIdsSet).slice(-100),
+        updatedAt: new Date().toISOString()
+      };
+
+      // Enforce ExtendsClass 100KB bin limit safely
+      let payloadStr = JSON.stringify(mergedPayload);
+      if (payloadStr.length > 85000) {
+        mergedPayload.leads = mergedLeads.map(l => ({ ...l, images: [] }));
+        payloadStr = JSON.stringify(mergedPayload);
+      }
+      if (payloadStr.length > 85000) {
+        mergedPayload.leads = mergedPayload.leads.slice(0, 20);
+        payloadStr = JSON.stringify(mergedPayload);
+      }
+
       const response = await fetch(PRIMARY_BIN, {
         method: 'PUT',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
         },
@@ -49,18 +216,18 @@ export default async function handler(req, res) {
       const responseText = await response.text();
 
       if (!response.ok) {
-        return res.status(502).json({ 
-          success: false, 
-          status: response.status, 
-          upstreamError: responseText 
+        return res.status(502).json({
+          success: false,
+          status: response.status,
+          upstreamError: responseText.slice(0, 300)
         });
       }
 
-      return res.status(200).json({ 
-        success: true, 
-        upstreamStatus: response.status,
-        upstreamBody: responseText.slice(0, 100),
-        timestamp: new Date().toISOString() 
+      return res.status(200).json({
+        success: true,
+        leadsCount: mergedPayload.leads.length,
+        propertiesCount: mergedPayload.properties.length,
+        timestamp: mergedPayload.updatedAt
       });
     } catch (err) {
       console.error("API Sync POST Error:", err);

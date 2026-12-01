@@ -48,6 +48,7 @@ import {
   updateLead,
   addLead,
   saveProperties, 
+  markPropertyDeleted,
   saveSettings, 
   resetToDefault,
   syncCloudData,
@@ -191,13 +192,19 @@ export default function AdminModal({
   const performCloudSync = async (showNotification = false) => {
     setIsSyncingCloud(true);
     try {
-      const { leads: syncedLeads, properties: syncedProps } = await syncCloudData();
+      const { leads: syncedLeads, properties: syncedProps, syncOk } = await syncCloudData();
       if (syncedLeads) setLeads(syncedLeads);
       if (syncedProps && syncedProps.length > 0) setProperties(syncedProps);
-      setLastSyncTime(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+      if (syncOk) {
+        setLastSyncTime(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+      }
       if (showNotification) {
-        const surveyCount = (syncedLeads || []).filter(l => l.isSurvey || l.type === 'field_survey').length;
-        alert(`✅ Cloud Sync Complete!\n\nField Surveys in Queue: ${surveyCount}\nTotal Properties: ${(syncedProps || properties).length}`);
+        if (!syncOk) {
+          alert("⚠️ Could not reach cloud server. Showing locally saved entries only. Please check your internet connection and retry.");
+        } else {
+          const surveyCount = (syncedLeads || []).filter(l => l.isSurvey || l.type === 'field_survey').length;
+          alert(`✅ Cloud Sync Complete!\n\nField Surveys in Queue: ${surveyCount}\nTotal Properties: ${(syncedProps || properties).length}`);
+        }
       }
     } catch (err) {
       console.warn("Cloud sync error in admin modal:", err);
@@ -247,6 +254,7 @@ export default function AdminModal({
 
   const handleDeleteProperty = (id) => {
     if (window.confirm("Are you sure you want to delete this property?")) {
+      markPropertyDeleted(id);
       const updated = properties.filter(p => p.id !== id);
       setProperties(updated);
       saveProperties(updated);

@@ -31,7 +31,7 @@ import {
   RefreshCcw
 } from 'lucide-react';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
-import { addLead, getLeads, pushCloudData } from '../utils/storage';
+import { addLead, getLeads, pushCloudData, syncCloudData } from '../utils/storage';
 import { sendFieldSurveyNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
 import PropertyDocumentsSection from './PropertyDocumentsSection';
@@ -48,18 +48,26 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
   const [isSyncingPhone, setIsSyncingPhone] = useState(false);
   const [phoneSurveysCount, setPhoneSurveysCount] = useState(0);
 
-  // Auto-sync any existing local surveys on executive's phone to the owner cloud bin
+  // Sync existing surveys safely with cloud on executive portal load
   useEffect(() => {
-    try {
-      const all = getLeads();
-      const mySurveys = all.filter(l => l.isSurvey || l.type === 'field_survey');
-      setPhoneSurveysCount(mySurveys.length);
-      if (all.length > 0) {
-        pushCloudData(all);
+    let active = true;
+    (async () => {
+      try {
+        const localAll = getLeads();
+        if (active) {
+          const myLocalSurveys = localAll.filter(l => l.isSurvey || l.type === 'field_survey');
+          setPhoneSurveysCount(myLocalSurveys.length);
+        }
+        const { leads: merged } = await syncCloudData();
+        if (active && Array.isArray(merged)) {
+          const mySurveys = merged.filter(l => l.isSurvey || l.type === 'field_survey');
+          setPhoneSurveysCount(mySurveys.length);
+        }
+      } catch (e) {
+        console.warn("Auto-sync error on executive portal load:", e);
       }
-    } catch (e) {
-      console.warn("Auto-sync error on executive portal load:", e);
-    }
+    })();
+    return () => { active = false; };
   }, []);
 
   // GPS Geotag
@@ -155,6 +163,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [lastSurveyId, setLastSurveyId] = useState('');
+  const [cloudSynced, setCloudSynced] = useState(true);
 
   useEffect(() => {
     localStorage.setItem('gp_surveyor_name', surveyorName);
@@ -358,6 +367,8 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
     // Save into storage leads & sync to cloud
     const saved = await addLead(surveyData);
     setLastSurveyId(saved?.id || 'SURVEY-' + Date.now().toString().slice(-4));
+    setCloudSynced(!!saved?.cloudSynced);
+    setPhoneSurveysCount(getLeads().filter(l => l.isSurvey || l.type === 'field_survey').length);
 
     // Send instant email notification to owner (navkiransharma@gmail.com)
     await sendFieldSurveyNotification(surveyData, settings?.email || 'navkiransharma@gmail.com');
@@ -431,9 +442,15 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
             disabled={isSyncingPhone}
             onClick={async () => {
               setIsSyncingPhone(true);
-              await pushCloudData();
+              await syncCloudData();
+              const res = await pushCloudData();
               setIsSyncingPhone(false);
-              alert("✅ Synced! All surveys on this phone are now transmitted to the Owner Admin Panel.");
+              if (res?.success) {
+                setCloudSynced(true);
+                alert("✅ Synced! All surveys on this phone are now transmitted to the Owner Admin Panel.");
+              } else {
+                alert("⚠️ Network issue while syncing to cloud. Please check internet connection and tap Sync again.");
+              }
             }}
             className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold rounded-xl cursor-pointer text-xs flex items-center gap-1.5 shadow-sm transition-all shrink-0"
           >
@@ -468,6 +485,24 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
               <span className="font-bold text-amber-700 bg-amber-100/70 border border-amber-300 px-2 py-0.5 rounded-md">
                 Pending Owner Review & Publish
               </span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-slate-500">Owner Cloud Sync:</span>
+              {cloudSynced ? (
+                <span className="font-bold text-emerald-700">Synced to Admin Panel ✅</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await pushCloudData();
+                    setCloudSynced(!!res?.success);
+                    if (res?.success) alert("✅ Synced to Owner Admin Panel!");
+                  }}
+                  className="font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-md underline cursor-pointer"
+                >
+                  Sync Pending — Tap to Retry
+                </button>
+              )}
             </div>
             <div className="flex justify-between items-center">
               <span className="text-slate-500">Email Alert:</span>

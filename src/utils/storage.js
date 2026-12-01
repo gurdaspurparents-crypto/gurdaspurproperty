@@ -5,8 +5,44 @@ const PROPERTIES_KEY = "gp_properties_v2";
 const LEADS_KEY = "gp_seller_leads_v1";
 const SETTINGS_KEY = "gp_settings_v1";
 const DELETED_LEADS_KEY = "gp_deleted_leads_v2";
+const DELETED_PROPERTIES_KEY = "gp_deleted_properties_v1";
 const CLOUD_SYNC_BIN = "https://extendsclass.com/api/json-storage/bin/fbcbeeb";
 const API_SYNC_ENDPOINT = "/api/sync";
+
+function parseCloudJson(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null;
+  const trimmed = rawText.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch (_) {
+    const htmlIdx = trimmed.search(/<!doctype|<html/i);
+    if (htmlIdx > 0) {
+      try {
+        return JSON.parse(trimmed.slice(0, htmlIdx).trim());
+      } catch (_) {}
+    }
+    return null;
+  }
+}
+
+export const getDeletedPropertyIds = () => {
+  try {
+    const data = localStorage.getItem(DELETED_PROPERTIES_KEY);
+    return data ? JSON.parse(data) : [];
+  } catch (e) {
+    return [];
+  }
+};
+
+export const markPropertyDeleted = (propId) => {
+  try {
+    const list = getDeletedPropertyIds();
+    if (!list.includes(propId)) {
+      list.push(propId);
+      localStorage.setItem(DELETED_PROPERTIES_KEY, JSON.stringify(list));
+    }
+  } catch (e) {}
+};
 
 export const getDeletedLeadIds = () => {
   try {
@@ -234,6 +270,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       leads: sanitizedLeads,
       properties: customProps,
       deletedIds: deletedIds,
+      deletedPropertyIds: getDeletedPropertyIds(),
       updatedAt: new Date().toISOString()
     };
 
@@ -245,7 +282,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       payloadStr = JSON.stringify(payload);
     }
 
-    // 1. Primary Sync: Same-origin Vercel API endpoint (avoids all CORS/preflight blocks)
+    // 1. Primary Sync: Same-origin Vercel API endpoint (performs safe server-side merge)
     let pushed = false;
     try {
       const apiRes = await fetch(API_SYNC_ENDPOINT, {
@@ -258,18 +295,40 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
         if (json.success) pushed = true;
       }
     } catch (e) {
-      // Fallback to direct bin
+      // Fallback to direct bin only if same-origin API is unavailable (e.g. local Vite dev)
     }
 
-    // 2. Direct Bin Fallback if API is unreachable
+    // 2. Direct Bin Fallback (only if API endpoint unreachable)
     if (!pushed) {
+      // Read existing bin first to avoid overwriting other devices' entries
+      let mergedFallback = payload;
+      try {
+        const curRes = await fetch(`${CLOUD_SYNC_BIN}?t=${Date.now()}`);
+        if (curRes.ok) {
+          const curParsed = parseCloudJson(await curRes.text());
+          if (curParsed && Array.isArray(curParsed.leads)) {
+            const delSet = new Set([...deletedIds, ...(curParsed.deletedIds || [])]);
+            const map = new Map();
+            curParsed.leads.filter(l => l && l.id && !delSet.has(l.id)).forEach(l => map.set(l.id, l));
+            sanitizedLeads.filter(l => l && l.id && !delSet.has(l.id)).forEach(l => map.set(l.id, l));
+            mergedFallback = {
+              ...payload,
+              leads: Array.from(map.values()).slice(0, 35),
+              deletedIds: Array.from(delSet)
+            };
+          }
+        }
+      } catch (_) {}
+
       const res = await fetch(CLOUD_SYNC_BIN, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: payloadStr
+        body: JSON.stringify(mergedFallback)
       });
 
-      if (!res.ok) {
+      if (res.ok) {
+        pushed = true;
+      } else {
         console.warn("Direct bin push status:", res.status);
         if (res.status === 413) {
           const miniLeads = sanitizedLeads.slice(0, 15).map(l => ({
@@ -286,18 +345,22 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
             category: l.category,
             purpose: l.purpose,
             googleMapsUrl: l.googleMapsUrl,
-            createdAt: l.createdAt
+            createdAt: l.createdAt,
+            updatedAt: l.updatedAt
           }));
-          await fetch(CLOUD_SYNC_BIN, {
+          const retryRes = await fetch(CLOUD_SYNC_BIN, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ leads: miniLeads, properties: [], updatedAt: new Date().toISOString() })
+            body: JSON.stringify({ leads: miniLeads, properties: [], deletedIds, updatedAt: new Date().toISOString() })
           });
+          if (retryRes.ok) pushed = true;
         }
       }
     }
+    return { success: pushed };
   } catch (err) {
     console.warn("Failed pushing cloud update:", err);
+    return { success: false, error: err.message };
   }
 }
 
@@ -306,25 +369,38 @@ export async function syncCloudData() {
   try {
     let cloudData = null;
 
-    // 1. Primary Sync: Same-origin Vercel API (CORS-free)
+    // 1. Primary Sync: Same-origin Vercel API (CORS-free, strips upstream HTML & cache-busted)
     try {
-      const apiRes = await fetch(API_SYNC_ENDPOINT);
+      const apiRes = await fetch(`${API_SYNC_ENDPOINT}?t=${Date.now()}`, { cache: 'no-store' });
       if (apiRes.ok) {
-        cloudData = await apiRes.json();
+        const parsed = await apiRes.json();
+        if (parsed && parsed.syncOk !== false && !parsed._error) {
+          cloudData = parsed;
+        }
       }
     } catch (e) {
       // Fallback
     }
 
-    // 2. Fallback: Direct bin without custom headers (avoids CORS preflight failure)
+    // 2. Fallback: Direct bin with safe HTML-stripping parser
     if (!cloudData || !Array.isArray(cloudData.leads)) {
-      const res = await fetch(CLOUD_SYNC_BIN);
-      if (res.ok) {
-        cloudData = await res.json();
+      try {
+        const res = await fetch(`${CLOUD_SYNC_BIN}?t=${Date.now()}`);
+        if (res.ok) {
+          const parsed = parseCloudJson(await res.text());
+          if (parsed && Array.isArray(parsed.leads)) {
+            cloudData = parsed;
+          }
+        }
+      } catch (e) {
+        // Offline or network error
       }
     }
 
-    if (!cloudData) return { leads: getLeads(), properties: getProperties() };
+    // CRITICAL: If cloud read failed, DO NOT overwrite cloud with local data!
+    if (!cloudData || !Array.isArray(cloudData.leads)) {
+      return { leads: getLeads(), properties: getProperties(), syncOk: false };
+    }
 
     // 1. Merge Cloud Leads with Local Leads, filtering out all deleted/blacklisted IDs
     const deletedIds = new Set([
@@ -333,11 +409,18 @@ export async function syncCloudData() {
     ]);
     localStorage.setItem(DELETED_LEADS_KEY, JSON.stringify(Array.from(deletedIds)));
 
+    const deletedPropIds = new Set([
+      ...getDeletedPropertyIds(),
+      ...(Array.isArray(cloudData.deletedPropertyIds) ? cloudData.deletedPropertyIds : [])
+    ]);
+    localStorage.setItem(DELETED_PROPERTIES_KEY, JSON.stringify(Array.from(deletedPropIds)));
+
     const localLeads = getLeads().filter(l => l && !deletedIds.has(l.id));
-    const cloudLeads = (Array.isArray(cloudData.leads) ? cloudData.leads : []).filter(
+    const cloudLeads = cloudData.leads.filter(
       cl => cl && !deletedIds.has(cl.id) && cl.id !== 'LEAD-123456' && !cl.name?.toLowerCase().includes('manjit singh')
     );
-    
+
+    const cloudLeadIds = new Set(cloudLeads.map(c => c.id));
     const mergedLeadsMap = new Map();
     localLeads.forEach(l => mergedLeadsMap.set(l.id, l));
     cloudLeads.forEach(cl => {
@@ -345,7 +428,17 @@ export async function syncCloudData() {
         mergedLeadsMap.set(cl.id, cl);
       } else {
         const existing = mergedLeadsMap.get(cl.id);
-        mergedLeadsMap.set(cl.id, { ...existing, ...cl });
+        const existingTime = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+        const cloudTime = new Date(cl.updatedAt || cl.createdAt || 0).getTime();
+        const combined = cloudTime >= existingTime ? { ...existing, ...cl } : { ...cl, ...existing };
+        // Preserve higher-res local photos/video if cloud copy stripped them
+        if (existing.images && existing.images.length > 0 && (!cl.images || cl.images.length === 0)) {
+          combined.images = existing.images;
+        }
+        if (existing.videoFile && existing.videoFile.dataUrl && (!cl.videoFile || !cl.videoFile.dataUrl)) {
+          combined.videoFile = existing.videoFile;
+        }
+        mergedLeadsMap.set(cl.id, combined);
       }
     });
 
@@ -355,28 +448,29 @@ export async function syncCloudData() {
     safeSetLocalStorage(LEADS_KEY, JSON.stringify(mergedLeads));
 
     // 2. Merge Cloud Properties with Local Properties
-    let currentProps = getProperties();
+    let currentProps = getProperties().filter(p => !deletedPropIds.has(p.id));
     if (Array.isArray(cloudData.properties) && cloudData.properties.length > 0) {
       const propMap = new Map();
       currentProps.forEach(p => propMap.set(p.id, p));
       cloudData.properties.forEach(cp => {
-        if (!propMap.has(cp.id)) {
+        if (cp && cp.id && !deletedPropIds.has(cp.id) && !propMap.has(cp.id)) {
           propMap.set(cp.id, cp);
         }
       });
       currentProps = Array.from(propMap.values());
-      safeSetLocalStorage(PROPERTIES_KEY, JSON.stringify(currentProps));
     }
+    safeSetLocalStorage(PROPERTIES_KEY, JSON.stringify(currentProps));
 
-    // IF local device has surveys/leads missing in cloud, immediately sync them to cloud
-    if (mergedLeads.length > cloudLeads.length) {
+    // Only push if local had leads genuinely missing from cloud
+    const hasUnsyncedLocalLeads = localLeads.some(l => l && l.id && !cloudLeadIds.has(l.id));
+    if (hasUnsyncedLocalLeads) {
       pushCloudData(mergedLeads, currentProps);
     }
 
-    return { leads: mergedLeads, properties: currentProps };
+    return { leads: mergedLeads, properties: currentProps, syncOk: true };
   } catch (err) {
     console.warn("Cloud sync failed or offline:", err);
-    return { leads: getLeads(), properties: getProperties() };
+    return { leads: getLeads(), properties: getProperties(), syncOk: false };
   }
 }
 
@@ -443,6 +537,11 @@ export function autoPublishSurvey(survey) {
 
 export const addLead = async (lead) => {
   try {
+    // Sync existing cloud leads first so we never drop entries from other staff/devices
+    try {
+      await syncCloudData();
+    } catch (_) {}
+
     const leads = getLeads();
     const newId = "LEAD-" + Date.now().toString().slice(-6);
 
@@ -464,11 +563,13 @@ export const addLead = async (lead) => {
       };
     }
 
+    const nowIso = new Date().toISOString();
     const newLead = {
       ...lead,
       id: newId,
       videoFile: sanitizedVideoFile,
-      createdAt: new Date().toISOString(),
+      createdAt: lead.createdAt || nowIso,
+      updatedAt: nowIso,
       status: "new"
     };
 
@@ -482,12 +583,12 @@ export const addLead = async (lead) => {
     safeSetLocalStorage(LEADS_KEY, JSON.stringify(leads));
 
     // Await cloud push for cross-device visibility
-    await pushCloudData(leads);
+    const pushRes = await pushCloudData(leads);
 
-    return newLead;
+    return { ...newLead, cloudSynced: !!pushRes?.success };
   } catch (e) {
     console.error("Error adding lead", e);
-    return lead;
+    return { ...lead, cloudSynced: false };
   }
 };
 
@@ -502,9 +603,10 @@ export const saveLeads = (leads) => {
 
 export const updateLead = (leadId, updatedFields) => {
   try {
+    const nowIso = new Date().toISOString();
     const leads = getLeads().map((l) => {
       if (l.id === leadId) {
-        return { ...l, ...updatedFields };
+        return { ...l, ...updatedFields, updatedAt: nowIso };
       }
       return l;
     });
