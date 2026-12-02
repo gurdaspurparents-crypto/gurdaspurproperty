@@ -90,6 +90,7 @@ export default function AdminModal({
   // Property Form State
   const [showPropertyForm, setShowPropertyForm] = useState(false);
   const [editingPropertyId, setEditingPropertyId] = useState(null);
+  const [publishingLeadId, setPublishingLeadId] = useState(null);
   const [propForm, setPropForm] = useState({
     title: '',
     category: 'plot',
@@ -281,6 +282,7 @@ export default function AdminModal({
 
   const handleEditClick = (prop) => {
     setEditingPropertyId(prop.id);
+    setPublishingLeadId(null);
     const areaInfo = formatPropertyAreaInfo(prop);
     const isNonRoom = ['plot', 'commercial', 'kothi', 'land'].includes((prop.category || '').toLowerCase()) ||
       /shop|plot|kothi|sco/i.test(prop.title || '');
@@ -345,6 +347,7 @@ export default function AdminModal({
   const handleConvertLeadToProperty = (lead) => {
     setActiveTab('properties');
     setEditingPropertyId(null);
+    setPublishingLeadId(lead.id);
     const sizeNumber = lead.size ? lead.size.split(' ')[0] : '10';
     const unitName = lead.size && lead.size.includes('Kanal') ? 'Kanal' : 'Marla';
     const priceNum = parseFloat(lead.price) || 0;
@@ -520,12 +523,13 @@ export default function AdminModal({
       updatedAt: new Date().toISOString()
     };
 
+    const updatedLeads = updateLead(survey.id, { surveyStatus: 'approved', status: 'approved' });
+    setLeads(updatedLeads);
+
     const updatedProps = [newProp, ...properties];
     setProperties(updatedProps);
     await saveProperties(updatedProps);
-
-    const updatedLeads = updateLead(survey.id, { surveyStatus: 'approved' });
-    setLeads(updatedLeads);
+    await pushCloudData(updatedLeads, updatedProps);
 
     alert(`✅ Survey Approved & Published Successfully!\n\nListing ID: ${newId}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`);
   };
@@ -604,12 +608,13 @@ export default function AdminModal({
       updatedAt: new Date().toISOString()
     };
 
+    const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved' });
+    setLeads(updatedLeads);
+
     const updatedProps = [newProp, ...properties];
     setProperties(updatedProps);
     await saveProperties(updatedProps);
-
-    const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved' });
-    setLeads(updatedLeads);
+    await pushCloudData(updatedLeads, updatedProps);
 
     alert(`✅ Customer Property Approved & Published!\n\nListing ID: ${newId}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`);
   };
@@ -617,6 +622,7 @@ export default function AdminModal({
   const handleConvertSurveyToForm = (survey) => {
     setActiveTab('properties');
     setEditingPropertyId(null);
+    setPublishingLeadId(survey.id);
     const isRent = survey.purpose === 'rent';
     const priceNum = parseFloat(survey.price) || 0;
     const sizeStr = survey.size || (survey.category === 'room' ? '1 Room Set' : '10 Marla');
@@ -760,8 +766,19 @@ export default function AdminModal({
       updated = [newProp, ...properties];
     }
 
+    let currentLeadsList = leads;
+    const wasPublishingLead = Boolean(publishingLeadId);
+    if (publishingLeadId) {
+      currentLeadsList = updateLead(publishingLeadId, { surveyStatus: 'approved', status: 'approved' });
+      setLeads(currentLeadsList);
+      setPublishingLeadId(null);
+    }
+
     setProperties(updated);
-    const syncRes = await saveProperties(updated);
+    let syncRes = await saveProperties(updated);
+    if (wasPublishingLead) {
+      syncRes = await pushCloudData(currentLeadsList, updated);
+    }
     setShowPropertyForm(false);
     setEditingPropertyId(null);
     if (syncRes?.success) {
@@ -1211,6 +1228,7 @@ export default function AdminModal({
                       <button
                         onClick={() => {
                         setEditingPropertyId(null);
+                        setPublishingLeadId(null);
                         setPropForm({
                           title: '',
                           category: 'plot',
