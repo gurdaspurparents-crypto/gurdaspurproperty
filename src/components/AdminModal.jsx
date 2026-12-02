@@ -453,7 +453,8 @@ export default function AdminModal({
       verified: true,
       facing: 'East',
       status: 'available',
-      dateAdded: new Date().toISOString().split('T')[0]
+      dateAdded: new Date().toISOString().split('T')[0],
+      updatedAt: new Date().toISOString()
     };
 
     const updatedProps = [newProp, ...properties];
@@ -535,7 +536,8 @@ export default function AdminModal({
       verified: true,
       facing: lead.facing || 'East',
       status: 'available',
-      dateAdded: new Date().toISOString().split('T')[0]
+      dateAdded: new Date().toISOString().split('T')[0],
+      updatedAt: new Date().toISOString()
     };
 
     const updatedProps = [newProp, ...properties];
@@ -635,8 +637,9 @@ export default function AdminModal({
     e.preventDefault();
     const amenitiesArray = propForm.amenities.split(',').map(a => a.trim()).filter(Boolean);
     const numericPrice = parseFloat(propForm.price) || 0;
-    const numericSize = parseFloat(propForm.size) || 0;
-    const numericSqft = parseFloat(propForm.sqft) || (propForm.unit === 'Marla' ? numericSize * 225 : numericSize * 5445);
+    const parsedSizeNum = parseFloat(propForm.size);
+    const finalSize = !isNaN(parsedSizeNum) && parsedSizeNum > 0 ? parsedSizeNum : (propForm.size || '10 Marla');
+    const numericSqft = parseFloat(propForm.sqft) || (propForm.unit === 'Marla' ? (parsedSizeNum || 10) * 225 : (parsedSizeNum || 1) * 5445);
     const resolvedImages = (propForm.images && propForm.images.length > 0)
       ? propForm.images
       : [propForm.imageUrl];
@@ -645,6 +648,7 @@ export default function AdminModal({
       resolvedImages[0] = propForm.imageUrl;
     }
 
+    const nowIso = new Date().toISOString();
     if (editingPropertyId) {
       const updated = properties.map(p => {
         if (p.id === editingPropertyId) {
@@ -652,11 +656,12 @@ export default function AdminModal({
             ...p,
             ...propForm,
             price: numericPrice,
-            size: numericSize,
+            size: finalSize,
             sqft: numericSqft,
             amenities: amenitiesArray,
             images: resolvedImages,
-            videoUrl: propForm.videoUrl || ''
+            videoUrl: propForm.videoUrl || '',
+            updatedAt: nowIso
           };
         }
         return p;
@@ -669,13 +674,14 @@ export default function AdminModal({
         id: newId,
         ...propForm,
         price: numericPrice,
-        size: numericSize,
+        size: finalSize,
         sqft: numericSqft,
         amenities: amenitiesArray,
         images: resolvedImages,
         videoUrl: propForm.videoUrl || '',
         status: 'available',
-        dateAdded: new Date().toISOString().split('T')[0]
+        dateAdded: nowIso.split('T')[0],
+        updatedAt: nowIso
       };
       const updated = [newProp, ...properties];
       setProperties(updated);
@@ -694,8 +700,8 @@ export default function AdminModal({
         img.src = event.target.result;
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 1200;
-          const MAX_HEIGHT = 1200;
+          const MAX_WIDTH = 900;
+          const MAX_HEIGHT = 900;
           let width = img.width;
           let height = img.height;
 
@@ -711,11 +717,14 @@ export default function AdminModal({
             }
           }
 
-          canvas.width = width;
-          canvas.height = height;
+          canvas.width = Math.round(width);
+          canvas.height = Math.round(height);
           const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          let dataUrl = canvas.toDataURL('image/jpeg', 0.58);
+          if (dataUrl.length > 32000) {
+            dataUrl = canvas.toDataURL('image/jpeg', 0.42);
+          }
           resolve(dataUrl);
         };
         img.onerror = () => resolve(event.target.result);

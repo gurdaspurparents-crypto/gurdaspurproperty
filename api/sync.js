@@ -107,10 +107,25 @@ function mergeProperties(existingProps = [], incomingProps = [], deletedPropIdsS
   for (const p of incomingProps) {
     if (p && p.id && !deletedPropIdsSet.has(p.id)) {
       const prev = map.get(p.id);
-      map.set(p.id, prev ? { ...prev, ...p } : p);
+      if (!prev) {
+        map.set(p.id, p);
+      } else {
+        const prevTime = new Date(prev.updatedAt || prev.dateAdded || 0).getTime();
+        const incTime = new Date(p.updatedAt || p.dateAdded || 0).getTime();
+        const merged = incTime >= prevTime ? { ...prev, ...p } : { ...p, ...prev };
+        if ((!merged.images || merged.images.length === 0) && prev.images && prev.images.length > 0) {
+          merged.images = prev.images;
+          if (!merged.imageUrl || merged.imageUrl.startsWith('/images/properties/')) {
+            merged.imageUrl = prev.imageUrl || prev.images[0];
+          }
+        }
+        map.set(p.id, merged);
+      }
     }
   }
-  return Array.from(map.values()).slice(0, 25);
+  return Array.from(map.values())
+    .sort((a, b) => new Date(b.updatedAt || b.dateAdded || 0) - new Date(a.updatedAt || a.dateAdded || 0))
+    .slice(0, 25);
 }
 
 export default async function handler(req, res) {

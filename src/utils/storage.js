@@ -44,6 +44,45 @@ export const markPropertyDeleted = (propId) => {
   } catch (e) {}
 };
 
+function compressDataUrlForCloud(dataUrl, maxLength = 32000) {
+  return new Promise((resolve) => {
+    if (!dataUrl || typeof dataUrl !== 'string') return resolve(null);
+    if (!dataUrl.startsWith('data:image/')) return resolve(dataUrl);
+    if (dataUrl.length <= maxLength) return resolve(dataUrl);
+    if (typeof document === 'undefined') return resolve(null);
+
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const MAX_DIM = 760;
+        let w = img.width;
+        let h = img.height;
+        if (w > h && w > MAX_DIM) {
+          h = Math.round((h * MAX_DIM) / w);
+          w = MAX_DIM;
+        } else if (h > MAX_DIM) {
+          w = Math.round((w * MAX_DIM) / h);
+          h = MAX_DIM;
+        }
+        canvas.width = Math.max(1, w);
+        canvas.height = Math.max(1, h);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        let out = canvas.toDataURL('image/jpeg', 0.55);
+        if (out.length > maxLength) {
+          out = canvas.toDataURL('image/jpeg', 0.36);
+        }
+        resolve(out.length <= maxLength ? out : null);
+      } catch (_) {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 export const getDeletedLeadIds = () => {
   try {
     const data = localStorage.getItem(DELETED_LEADS_KEY);
@@ -119,7 +158,7 @@ export const getProperties = () => {
           console.error(err);
         }
       }
-      const merged = [...initialProperties, ...customProps];
+      const merged = [...customProps, ...initialProperties];
       safeSetLocalStorage(PROPERTIES_KEY, JSON.stringify(merged));
       return merged;
     }
@@ -252,24 +291,33 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
     });
 
     const allProps = propertiesToPush || getProperties();
-    const customProps = allProps.filter(
-      p => !initialProperties.some(ip => ip.id === p.id)
-    ).slice(0, 15).map(p => {
+    const rawCustomProps = allProps.filter(
+      p => p && p.id && !initialProperties.some(ip => ip.id === p.id)
+    ).slice(0, 15);
+
+    const customProps = await Promise.all(rawCustomProps.map(async (p) => {
       const copy = { ...p };
       if (copy.images && Array.isArray(copy.images)) {
-        copy.images = copy.images
-          .slice(0, 3)
-          .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
-          .filter(img => img && (!img.startsWith('data:') || img.length < 42000));
+        const compressedImgs = await Promise.all(
+          copy.images.slice(0, 3).map(async (img) => {
+            const rawUrl = typeof img === 'string' ? img : (img?.url || img?.dataUrl || '');
+            if (!rawUrl) return null;
+            return await compressDataUrlForCloud(rawUrl, 32000);
+          })
+        );
+        copy.images = compressedImgs.filter(Boolean);
       }
       if (copy.imageUrl && typeof copy.imageUrl === 'object') {
         copy.imageUrl = copy.imageUrl.url || copy.imageUrl.dataUrl || '';
       }
-      if (!copy.imageUrl || (copy.imageUrl.startsWith('data:') && copy.imageUrl.length > 42000)) {
+      if (copy.imageUrl && copy.imageUrl.startsWith('data:image/')) {
+        copy.imageUrl = await compressDataUrlForCloud(copy.imageUrl, 32000);
+      }
+      if (!copy.imageUrl || (copy.imageUrl.startsWith('data:') && copy.imageUrl.length > 32000)) {
         copy.imageUrl = copy.images?.[0] || '/images/properties/gurdaspur_plotted_colony.jpg';
       }
       return copy;
-    });
+    }));
 
     let payload = {
       leads: sanitizedLeads,
@@ -279,11 +327,18 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       updatedAt: new Date().toISOString()
     };
 
-    // Strict size safeguard: if over 85KB, strip photos to guarantee survey delivery
+    // Strict size safeguard: if over 85KB, strip lead photos first while preserving property cover photos
     let payloadStr = JSON.stringify(payload);
     if (payloadStr.length > 85000) {
       sanitizedLeads.forEach(l => { l.images = []; });
       payload.leads = sanitizedLeads;
+      payloadStr = JSON.stringify(payload);
+    }
+    if (payloadStr.length > 85000) {
+      payload.properties = customProps.map(p => ({
+        ...p,
+        images: p.images?.slice(0, 1) || []
+      }));
       payloadStr = JSON.stringify(payload);
     }
 
@@ -452,23 +507,52 @@ export async function syncCloudData() {
       .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     safeSetLocalStorage(LEADS_KEY, JSON.stringify(mergedLeads));
 
-    // 2. Merge Cloud Properties with Local Properties
-    let currentProps = getProperties().filter(p => !deletedPropIds.has(p.id));
-    if (Array.isArray(cloudData.properties) && cloudData.properties.length > 0) {
-      const propMap = new Map();
-      currentProps.forEach(p => propMap.set(p.id, p));
-      cloudData.properties.forEach(cp => {
-        if (cp && cp.id && !deletedPropIds.has(cp.id) && !propMap.has(cp.id)) {
-          propMap.set(cp.id, cp);
+    // 2. Merge Cloud Properties with Local Properties (custom/new listings ALWAYS appear FIRST on all devices)
+    const localProps = getProperties().filter(p => p && p.id && !deletedPropIds.has(p.id));
+    const initialIds = new Set(initialProperties.map(ip => ip.id));
+
+    const customMap = new Map();
+    // Add local custom properties first
+    localProps.filter(p => !initialIds.has(p.id)).forEach(p => customMap.set(p.id, p));
+    // Merge cloud properties (allowing updates to title, price, photos, etc.)
+    const cloudProps = Array.isArray(cloudData.properties) ? cloudData.properties : [];
+    const cloudPropMap = new Map();
+    cloudProps.forEach(cp => {
+      if (!cp || !cp.id || deletedPropIds.has(cp.id)) return;
+      cloudPropMap.set(cp.id, cp);
+      const existing = customMap.get(cp.id);
+      if (!existing) {
+        customMap.set(cp.id, cp);
+      } else {
+        const exTime = new Date(existing.updatedAt || existing.dateAdded || 0).getTime();
+        const clTime = new Date(cp.updatedAt || cp.dateAdded || 0).getTime();
+        const merged = clTime >= exTime ? { ...existing, ...cp } : { ...cp, ...existing };
+        // Keep local real photo if cloud copy had empty images
+        if (existing.images && existing.images.length > 0 && (!cp.images || cp.images.length === 0)) {
+          merged.images = existing.images;
+          merged.imageUrl = existing.imageUrl || existing.images[0];
         }
-      });
-      currentProps = Array.from(propMap.values());
-    }
+        customMap.set(cp.id, merged);
+      }
+    });
+
+    const mergedCustomProps = Array.from(customMap.values())
+      .sort((a, b) => new Date(b.updatedAt || b.dateAdded || 0) - new Date(a.updatedAt || a.dateAdded || 0));
+    const defaultProps = localProps.filter(p => initialIds.has(p.id));
+    const currentProps = [...mergedCustomProps, ...defaultProps];
     safeSetLocalStorage(PROPERTIES_KEY, JSON.stringify(currentProps));
 
-    // Only push if local had leads genuinely missing from cloud
+    // Push if local had leads/properties missing from cloud or local custom property photos not yet in cloud
     const hasUnsyncedLocalLeads = localLeads.some(l => l && l.id && !cloudLeadIds.has(l.id));
-    if (hasUnsyncedLocalLeads) {
+    const hasUnsyncedLocalProps = localProps.some(p => {
+      if (!p || !p.id || initialIds.has(p.id)) return false;
+      const cp = cloudPropMap.get(p.id);
+      if (!cp) return true;
+      const localHasPhoto = Array.isArray(p.images) && p.images.length > 0;
+      const cloudMissingPhoto = !Array.isArray(cp.images) || cp.images.length === 0;
+      return localHasPhoto && cloudMissingPhoto;
+    });
+    if (hasUnsyncedLocalLeads || hasUnsyncedLocalProps) {
       pushCloudData(mergedLeads, currentProps);
     }
 
