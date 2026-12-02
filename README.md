@@ -41,4 +41,4 @@ Official Real Estate & Property Advisory Portal for Gurdaspur, Punjab.
    - `www.gurdaspurproperty.in`
 3. In your Domain Registrar (GoDaddy, Hostinger, BigRock, etc.) DNS settings:
    - **Type A**: `@` -> `76.76.21.21`
-   - **Type CNAME**: `www` -> `cname.vercel-dns.com`
+   - **Type CNAME**: `www` -> `cname.vercel-dns.com`.
