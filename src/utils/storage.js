@@ -9,6 +9,13 @@ const DELETED_PROPERTIES_KEY = "gp_deleted_properties_v1";
 const CLOUD_SYNC_BIN = "https://extendsclass.com/api/json-storage/bin/fbcbeeb";
 const API_SYNC_ENDPOINT = "/api/sync";
 
+export function formatPropertyArea(size, unit, dimensions = '') {
+  const s = String(size ?? '').trim();
+  if (!s || s === '0') return dimensions || 'Standard Unit';
+  if (/marla|kanal|gaj|acre|sq|room|bhk|yard|ft|shop/i.test(s)) return s;
+  return `${s} ${unit || ''}`.trim();
+}
+
 function parseCloudJson(rawText) {
   if (!rawText || typeof rawText !== 'string') return null;
   const trimmed = rawText.trim();

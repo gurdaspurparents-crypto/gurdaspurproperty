@@ -102,7 +102,7 @@ export default function PropertyParametersSection({
               required
               value={formData.size || ''}
               onChange={(e) => handleFieldChange('size', e.target.value)}
-              placeholder="e.g. 10, 12, 1 Room, 4"
+              placeholder={isCommercial ? 'e.g. 250, 500, 10x25' : isRoom ? 'e.g. 1 Room Set, 2 BHK' : 'e.g. 10, 12, 5 Marla'}
               className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
             />
           </div>
@@ -112,7 +112,7 @@ export default function PropertyParametersSection({
               Area Unit *
             </label>
             <select
-              value={formData.unit || (isLand ? 'Kanal' : isRoom ? 'Room Set' : 'Marla')}
+              value={isRoom ? (formData.unit || 'Room Set') : (formData.unit === 'Room Set' || !formData.unit ? (isLand ? 'Kanal' : isCommercial ? 'Sq. Ft.' : 'Marla') : formData.unit)}
               onChange={(e) => handleFieldChange('unit', e.target.value)}
               className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
             >

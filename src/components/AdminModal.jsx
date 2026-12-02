@@ -395,16 +395,37 @@ export default function AdminModal({
   const handleApproveSurveyLead = async (survey) => {
     const priceNum = parseFloat(survey.price) || 0;
     const isRent = survey.purpose === 'rent';
-    const sizeStr = survey.size || (survey.category === 'room' ? '1 Room Set' : '10 Marla');
+    const cat = survey.category || 'room';
+    const resolvedUnit = cat === 'room'
+      ? (survey.unit || 'Room Set')
+      : (survey.unit && survey.unit !== 'Room Set'
+        ? survey.unit
+        : (cat === 'commercial' ? 'Sq. Ft.' : cat === 'land' ? 'Kanal' : 'Marla'));
+
+    const rawSize = survey.size || '';
+    const isStaleRoomDefault = cat !== 'room' && /room set/i.test(rawSize);
+    const sizeStr = (!rawSize || isStaleRoomDefault)
+      ? (cat === 'room' ? '1 Room Set' : cat === 'commercial' ? (survey.coveredArea || '250') : cat === 'land' ? '2' : '10')
+      : rawSize;
+
+    const sizeHasUnit = /marla|kanal|gaj|acre|sq|room|bhk|yard|ft/i.test(String(sizeStr));
+    const displaySize = sizeHasUnit ? String(sizeStr) : `${sizeStr} ${resolvedUnit}`.trim();
+    const numericSize = parseFloat(sizeStr) || 0;
+    const computedSqft = parseFloat(survey.coveredArea) || (
+      numericSize > 0
+        ? Math.round(numericSize * (resolvedUnit === 'Kanal' ? 5445 : resolvedUnit === 'Marla' ? 225 : resolvedUnit === 'Sq. Yard' || resolvedUnit === 'Gaj' ? 9 : resolvedUnit === 'Acre' ? 43560 : 1))
+        : (cat === 'room' ? 375 : 2250)
+    );
+
     const newId = `GP-${Math.floor(100 + Math.random() * 900)}`;
 
-    const defaultCover = survey.category === 'room'
+    const defaultCover = cat === 'room'
       ? '/images/properties/gurdaspur_real_kothi.jpg'
-      : survey.category === 'kothi'
+      : cat === 'kothi'
       ? '/images/properties/gurdaspur_real_kothi.jpg'
-      : survey.category === 'commercial'
+      : cat === 'commercial'
       ? '/images/properties/gurdaspur_commercial_sco.jpg'
-      : survey.category === 'land'
+      : cat === 'land'
       ? '/images/properties/punjab_tubewell_farm.jpg'
       : '/images/properties/gurdaspur_plotted_colony.jpg';
 
@@ -413,7 +434,12 @@ export default function AdminModal({
       .filter(Boolean);
     const images = validSurveyImages.length > 0 ? validSurveyImages : [defaultCover];
 
-    let desc = `${sizeStr} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${survey.locality}, Gurdaspur. `;
+    const catLabel = cat === 'commercial' ? 'Commercial Shop / SCO' : cat === 'plot' ? 'Residential Plot' : cat === 'kothi' ? 'Kothi / House' : cat === 'land' ? 'Agricultural Land' : 'Room Set';
+    const propTitle = (survey.title && !isStaleRoomDefault && !/room set/i.test(cat !== 'room' ? survey.title : ''))
+      ? survey.title
+      : `${displaySize} ${catLabel} for ${isRent ? 'Rent' : 'Sale'} in ${survey.locality}`;
+
+    let desc = `${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${survey.locality}, Gurdaspur. `;
     if (survey.subArea) desc += `Location / Landmark: ${survey.subArea}. `;
     if (isRent) {
       if (survey.electricityMeter) desc += `Electricity: ${survey.electricityMeter}. `;
@@ -435,16 +461,35 @@ export default function AdminModal({
 
     const newProp = {
       id: newId,
-      title: `${sizeStr} for ${isRent ? 'Rent' : 'Sale'} in ${survey.locality}`,
-      category: survey.category || 'room',
+      title: propTitle,
+      category: cat,
       purpose: isRent ? 'rent' : 'buy',
       price: priceNum,
       pricePerUnit: isRent
         ? `₹${priceNum.toLocaleString('en-IN')}/month`
         : (priceNum >= 10000000 ? `₹${(priceNum / 10000000).toFixed(2)} Cr` : `₹${(priceNum / 100000).toFixed(2)} Lakh`),
       size: sizeStr,
-      unit: survey.category === 'room' ? 'Room Set' : 'Marla',
-      sqft: survey.category === 'room' ? 250 : 2250,
+      unit: resolvedUnit,
+      sqft: computedSqft,
+      frontWidth: survey.frontWidth || '',
+      depth: survey.depth || '',
+      dimensions: survey.dimensions || '',
+      coveredArea: survey.coveredArea || '',
+      openArea: survey.openArea || '',
+      bedrooms: survey.bedrooms || '',
+      bathrooms: survey.bathrooms || '',
+      kitchen: survey.kitchen || '',
+      drawingRoom: survey.drawingRoom || '',
+      diningRoom: survey.diningRoom || '',
+      floors: survey.floors || '',
+      floorNumber: survey.floorNumber || '',
+      parking: survey.parking || '',
+      furnishingStatus: survey.furnishingStatus || '',
+      roadWidth: survey.roadWidth || '30 Feet Wide Road',
+      isCorner: !!survey.isCorner,
+      gatedSociety: !!survey.gatedSociety,
+      documents: survey.documents || null,
+      nearbyFacilities: survey.nearbyFacilities || [],
       location: survey.locality || 'Tibri Road',
       cityArea: survey.subArea ? `${survey.subArea}, ${survey.locality}, Gurdaspur` : `${survey.locality}, Gurdaspur`,
       description: desc,
@@ -454,7 +499,7 @@ export default function AdminModal({
       videoUrl: survey.videoUrl || (survey.videoFile?.dataUrl ? survey.videoFile.dataUrl : ''),
       badge: 'Field Verified',
       verified: true,
-      facing: 'East',
+      facing: survey.facing || 'East',
       status: 'available',
       dateAdded: new Date().toISOString().split('T')[0],
       updatedAt: new Date().toISOString()

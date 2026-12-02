@@ -40,7 +40,7 @@ import {
   ChevronRight,
   ZoomIn
 } from 'lucide-react';
-import { addLead } from '../utils/storage';
+import { addLead, formatPropertyArea } from '../utils/storage';
 import { sendCustomerInquiryNotification } from '../utils/notificationService';
 
 export default function PropertyDetailModal({ 
@@ -442,7 +442,7 @@ export default function PropertyDetailModal({
             <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
               <div className="text-xs text-slate-400 font-bold uppercase">Land / Plot Size</div>
               <div className="text-base font-black text-slate-800 mt-0.5">
-                {property.size} {property.unit || 'Marla'}
+                {formatPropertyArea(property.size, property.unit || 'Marla', property.dimensions)}
               </div>
               <div className="text-[11px] text-slate-500">
                 {property.sqft ? `${Number(property.sqft).toLocaleString()} Sq.Ft` : 'Standard area'}

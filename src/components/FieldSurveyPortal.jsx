@@ -122,6 +122,38 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
   const [roadWidth, setRoadWidth] = useState('30 Feet Wide Road');
   const [facing, setFacing] = useState('East');
 
+  const getCategoryDefaults = (cat) => {
+    if (cat === 'plot') {
+      return { size: '10', unit: 'Marla', frontWidth: '30 Ft', depth: '75 Ft', coveredArea: '' };
+    }
+    if (cat === 'kothi') {
+      return { size: '10', unit: 'Marla', frontWidth: '30 Ft', depth: '75 Ft', coveredArea: '2250' };
+    }
+    if (cat === 'commercial') {
+      return { size: '250', unit: 'Sq. Ft.', frontWidth: '12 Ft', depth: '25 Ft', coveredArea: '300' };
+    }
+    if (cat === 'land') {
+      return { size: '2', unit: 'Kanal', frontWidth: '', depth: '', coveredArea: '' };
+    }
+    return { size: '1 Room Set', unit: 'Room Set', frontWidth: '15 Ft', depth: '25 Ft', coveredArea: '375' };
+  };
+
+  const applyCategoryDefaults = (cat, nextPurpose) => {
+    setCategory(cat);
+    const defs = getCategoryDefaults(cat);
+    const displaySize = defs.unit === 'Room Set' ? defs.size : `${defs.size} ${defs.unit}`;
+    setSize(displaySize);
+    setPropertyParams(prev => ({
+      ...prev,
+      size: defs.size,
+      unit: defs.unit,
+      frontWidth: defs.frontWidth,
+      depth: defs.depth,
+      coveredArea: defs.coveredArea
+    }));
+    if (nextPurpose) setPurpose(nextPurpose);
+  };
+
   // Comprehensive Property Parameters
   const [propertyParams, setPropertyParams] = useState({
     title: '',
@@ -298,7 +330,17 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
 
     setIsSubmitting(true);
 
-    const finalTitle = propertyParams.title?.trim() || `${propertyParams.size || '10 Marla'} ${purpose === 'rent' ? 'for Rent' : 'for Sale'} in ${locality}`;
+    const catDefaults = getCategoryDefaults(category);
+    const rawUnit = propertyParams.unit && (category === 'room' || propertyParams.unit !== 'Room Set')
+      ? propertyParams.unit
+      : catDefaults.unit;
+    const rawSize = (size && size.trim() && (category === 'room' || !/room set/i.test(size)))
+      ? size.trim()
+      : (propertyParams.size && (category === 'room' || !/room set/i.test(propertyParams.size))
+        ? propertyParams.size
+        : `${catDefaults.size} ${catDefaults.unit}`);
+    const catLabel = category === 'commercial' ? 'Shop / Commercial' : category === 'plot' ? 'Plot' : category === 'kothi' ? 'Kothi / House' : category === 'land' ? 'Land' : 'Room Set';
+    const finalTitle = propertyParams.title?.trim() || `${rawSize} ${catLabel} for ${purpose === 'rent' ? 'Rent' : 'Sale'} in ${locality}`;
     const finalDimensions = propertyParams.frontWidth && propertyParams.depth 
       ? `${propertyParams.frontWidth} Front × ${propertyParams.depth} Depth` 
       : dimensions.trim();
@@ -319,8 +361,8 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
       subArea: subArea.trim(),
       exactLocation: exactLocation.trim() || subArea.trim() || locality,
       title: finalTitle,
-      size: propertyParams.size || '10 Marla',
-      unit: propertyParams.unit || (category === 'land' ? 'Kanal' : 'Marla'),
+      size: rawSize,
+      unit: rawUnit,
       frontWidth: propertyParams.frontWidth || '',
       depth: propertyParams.depth || '',
       dimensions: finalDimensions,
@@ -681,19 +723,19 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => { setPurpose('rent'); setCategory('room'); setSize('1 Room Set'); }}
+                  onClick={() => applyCategoryDefaults('room', 'rent')}
                   className={`py-2.5 rounded-xl font-black text-xs border transition-all cursor-pointer ${
                     purpose === 'rent'
                       ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  🔑 FOR RENT (Rooms / Kothi)
+                  🔑 FOR RENT (Rooms / Shop / Kothi)
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => { setPurpose('sell'); setCategory('kothi'); setSize('10 Marla'); }}
+                  onClick={() => applyCategoryDefaults('kothi', 'sell')}
                   className={`py-2.5 rounded-xl font-black text-xs border transition-all cursor-pointer ${
                     purpose === 'sell'
                       ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
@@ -720,7 +762,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setCategory(item.id)}
+                    onClick={() => applyCategoryDefaults(item.id)}
                     className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer truncate ${
                       category === item.id
                         ? 'bg-slate-900 text-white border-slate-900'
@@ -743,8 +785,12 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
                   type="text"
                   required
                   value={size}
-                  onChange={(e) => setSize(e.target.value)}
-                  placeholder="e.g. 1 Room Set, 2 BHK, 10 Marla"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSize(val);
+                    setPropertyParams(prev => ({ ...prev, size: val }));
+                  }}
+                  placeholder={category === 'commercial' ? 'e.g. 250 Sq. Ft. or 10x25 Shop' : category === 'plot' ? 'e.g. 10 Marla or 1 Kanal' : 'e.g. 1 Room Set, 2 BHK, 10 Marla'}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
                 />
               </div>
@@ -933,7 +979,12 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
 
             <PropertyParametersSection 
               formData={propertyParams} 
-              onChange={setPropertyParams} 
+              onChange={(updated) => {
+                setPropertyParams(updated);
+                if (updated.size !== undefined && updated.size !== propertyParams.size) {
+                  setSize(updated.size);
+                }
+              }} 
               category={category} 
             />
           </div>

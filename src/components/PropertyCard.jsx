@@ -15,6 +15,7 @@ import {
   Calculator,
   FileText
 } from 'lucide-react';
+import { formatPropertyArea } from '../utils/storage';
 
 export default function PropertyCard({ 
   property, 
@@ -259,9 +260,7 @@ export default function PropertyCard({
             <div>
               <div className="text-[10px] uppercase font-bold text-slate-400">Total Area</div>
               <div className="text-xs font-black text-slate-900 mt-0.5">
-                {property.size && String(property.size) !== '0'
-                  ? `${property.size} ${property.unit || ''}`.trim()
-                  : (property.dimensions || 'Standard Unit')}
+                {formatPropertyArea(property.size, property.unit, property.dimensions)}
               </div>
             </div>
 
