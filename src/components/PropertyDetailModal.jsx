@@ -16,7 +16,6 @@ import {
   Play, 
   Video, 
   Calculator, 
-  Navigation, 
   Clock, 
   Sparkles, 
   FileText, 
@@ -31,9 +30,6 @@ import {
   Zap,
   Droplets,
   Warehouse,
-  AlertCircle,
-  HelpCircle,
-  MinusCircle,
   Building2,
   Scale,
   Landmark,
@@ -46,7 +42,6 @@ import {
 } from 'lucide-react';
 import { addLead } from '../utils/storage';
 import { sendCustomerInquiryNotification } from '../utils/notificationService';
-import { DOCUMENT_KEYS, STATUS_OPTIONS } from './PropertyDocumentsSection';
 
 export default function PropertyDetailModal({ 
   property, 
@@ -136,67 +131,6 @@ export default function PropertyDetailModal({
     : images.filter(img => img.tag === selectedCategoryFilter);
 
   const currentDisplayImage = filteredImages[activeImageIndex] || filteredImages[0] || images[0];
-
-  const getNearbyLandmarks = (loc) => {
-    switch (loc) {
-      case 'Tibri Road':
-        return [
-          { name: 'Army Cantt Military Station', dist: '800 m', time: '2 mins' },
-          { name: 'St. Soldier International School', dist: '650 m', time: '2 mins' },
-          { name: 'Gurdaspur Railway Station', dist: '2.5 km', time: '6 mins' },
-          { name: 'Main Bus Stand Gurdaspur', dist: '2.8 km', time: '7 mins' },
-          { name: 'Civil Hospital & District Courts', dist: '3.1 km', time: '8 mins' },
-          { name: 'Amritsar-Pathankot NH-54', dist: '4.2 km', time: '10 mins' }
-        ];
-      case 'Jail Road':
-        return [
-          { name: 'DC Office & District Sessions Courts', dist: '900 m', time: '2 mins' },
-          { name: 'Civil Hospital Gurdaspur', dist: '1.1 km', time: '3 mins' },
-          { name: 'Officers Colony & VIP Club', dist: '400 m', time: '1 min' },
-          { name: 'Gurdaspur Railway Station', dist: '1.6 km', time: '4 mins' },
-          { name: 'Main City Bus Stand', dist: '1.9 km', time: '5 mins' },
-          { name: 'Cambridge International School', dist: '2.2 km', time: '6 mins' }
-        ];
-      case 'Hanuman Chowk':
-        return [
-          { name: 'Hanuman Chowk Main Market', dist: '200 m', time: '1 min' },
-          { name: 'Old & New Bus Stand', dist: '600 m', time: '2 mins' },
-          { name: 'Gurdaspur Railway Station', dist: '1.2 km', time: '3 mins' },
-          { name: 'Main Commercial & Banking Street', dist: '300 m', time: '1 min' },
-          { name: 'Civil Hospital', dist: '1.8 km', time: '5 mins' },
-          { name: 'Vishal Mega Mart Batala Rd', dist: '1.5 km', time: '4 mins' }
-        ];
-      case 'Dinanagar Bypass':
-        return [
-          { name: 'National Highway 54 (4-Lane)', dist: '150 m', time: '1 min' },
-          { name: 'Dinanagar Commercial Market', dist: '2.0 km', time: '4 mins' },
-          { name: 'Pathankot Corridor Access', dist: 'Direct On Road', time: '0 mins' },
-          { name: 'Gurdaspur City Center', dist: '4.5 km', time: '8 mins' },
-          { name: 'Transport Hub & Warehousing', dist: '1.2 km', time: '3 mins' },
-          { name: 'Railway Station', dist: '5.0 km', time: '10 mins' }
-        ];
-      case 'Trimmu Road':
-        return [
-          { name: 'Trimmu Historical Gurdwara', dist: '1.1 km', time: '3 mins' },
-          { name: 'Perennial Irrigation Canal', dist: '350 m', time: '1 min' },
-          { name: 'Trimmu Bypass Link Road', dist: '500 m', time: '2 mins' },
-          { name: 'Gurdaspur City & Sadar Bazar', dist: '3.8 km', time: '8 mins' },
-          { name: 'Civil Hospital', dist: '4.2 km', time: '9 mins' },
-          { name: 'Railway Station', dist: '4.0 km', time: '9 mins' }
-        ];
-      default:
-        return [
-          { name: 'Gurdaspur Railway Station', dist: '2.0 km', time: '5 mins' },
-          { name: 'Main Bus Stand', dist: '1.8 km', time: '4 mins' },
-          { name: 'Civil Hospital', dist: '2.2 km', time: '5 mins' },
-          { name: 'District Courts & Tehsil', dist: '2.4 km', time: '6 mins' },
-          { name: 'Top English Medium Schools', dist: '1.5 km', time: '4 mins' },
-          { name: 'Batala Road Commercial Hub', dist: '2.5 km', time: '6 mins' }
-        ];
-    }
-  };
-
-  const landmarks = getNearbyLandmarks(property.location);
 
   const calculateLoanBreakdown = (price, purpose) => {
     if (purpose === 'rent' || !price) return null;
@@ -762,66 +696,6 @@ export default function PropertyDetailModal({
             )}
           </div>
 
-          {/* PROPERTY LEGAL DOCUMENT PARAMETERS STATUS CHECKLIST */}
-          <div className="mb-8">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-600 font-['Outfit'] flex items-center gap-1.5">
-                <FileCheck2 className="w-4 h-4 text-emerald-600" />
-                <span>Property Document Verification & Legal Status</span>
-              </h3>
-              <span className="text-[10px] text-emerald-800 bg-emerald-100 font-bold px-2.5 py-0.5 rounded-full">
-                8-Point Document Checklist
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {DOCUMENT_KEYS.map((doc) => {
-                // Determine document status: read explicit documents object or provide verified defaults
-                const status = property.documents?.[doc.id] || (
-                  doc.id === 'registry' || doc.id === 'ownershipProof'
-                    ? (property.verified ? 'Available' : 'Not Checked')
-                    : doc.id === 'legalDispute'
-                    ? 'Available'
-                    : doc.id === 'bankLoan'
-                    ? (property.price ? 'Available' : 'Not Checked')
-                    : 'Not Checked'
-                );
-
-                const opt = STATUS_OPTIONS.find(o => o.value === status) || STATUS_OPTIONS[2];
-                const StatusIcon = status === 'Available' 
-                  ? CheckCircle2 
-                  : status === 'Not Available' 
-                  ? AlertCircle 
-                  : status === 'Not Checked' 
-                  ? HelpCircle 
-                  : MinusCircle;
-
-                return (
-                  <div 
-                    key={doc.id} 
-                    className="p-3 rounded-2xl bg-slate-50 border border-slate-200/90 hover:border-emerald-300 transition-colors flex flex-col justify-between space-y-2 shadow-2xs"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-slate-800 line-clamp-1">{doc.name}</span>
-                        <doc.icon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      </div>
-                      <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">{doc.punjabiDesc}</p>
-                    </div>
-
-                    <div className="pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase">Status:</span>
-                      <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${opt.badgeClass}`}>
-                        <StatusIcon className="w-3 h-3" />
-                        <span>{status}</span>
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
           {/* Description */}
           <div className="mb-6">
             <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500 mb-2 font-['Outfit']">
@@ -848,32 +722,6 @@ export default function PropertyDetailModal({
               </div>
             </div>
           )}
-
-          {/* MagicBricks & 99acres Signature: Nearby Landmarks & Driving Distances Widget */}
-          <div className="mb-8">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500 font-['Outfit'] flex items-center gap-1.5">
-                <Navigation className="w-4 h-4 text-emerald-600" />
-                <span>Nearby Landmarks &amp; Connectivity ({property.location})</span>
-              </h3>
-              <span className="text-[10px] text-slate-400 font-bold uppercase">Estimated Driving Times</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {landmarks.map((lm, idx) => (
-                <div key={idx} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-emerald-300 transition-colors">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span className="text-xs font-bold text-slate-800 line-clamp-1">{lm.name}</span>
-                  </div>
-                  <div className="text-right shrink-0 ml-2">
-                    <div className="text-xs font-black text-emerald-700">{lm.dist}</div>
-                    <div className="text-[10px] text-slate-400">{lm.time}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
 
           {/* Housing.com Signature: Estimated EMI & Loan Affordability Widget (Highlighted) */}
           {loanInfo && (
