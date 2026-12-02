@@ -22,6 +22,7 @@ export default function PropertyCard({
   onSelectProperty 
 }) {
   const [activeImgIndex, setActiveImgIndex] = useState(0);
+  const [portraitMap, setPortraitMap] = useState({});
   const cleanPhone = settings.whatsappNumber.replace(/[^0-9]/g, '');
 
   const formatPrice = (price, purpose) => {
@@ -56,9 +57,17 @@ export default function PropertyCard({
     }
   };
 
-  const images = property.images && property.images.length > 0 ? property.images : [
-    "/images/properties/gurdaspur_real_kothi.jpg"
-  ];
+  const rawImages = (property.images && property.images.length > 0)
+    ? property.images
+    : [property.imageUrl || "/images/properties/gurdaspur_real_kothi.jpg"];
+
+  const images = rawImages
+    .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
+    .filter(Boolean);
+
+  if (images.length === 0) {
+    images.push("/images/properties/gurdaspur_real_kothi.jpg");
+  }
 
   const handlePrevImage = (e) => {
     e.stopPropagation();
@@ -103,10 +112,31 @@ export default function PropertyCard({
         className="relative h-60 sm:h-64 overflow-hidden bg-slate-900 cursor-pointer select-none" 
         onClick={() => onSelectProperty(property)}
       >
+        {portraitMap[activeImgIndex] && (
+          <img
+            src={images[activeImgIndex]}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-60 pointer-events-none select-none"
+          />
+        )}
         <img 
           src={images[activeImgIndex]} 
           alt={property.title}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+          onLoad={(e) => {
+            const { naturalWidth, naturalHeight } = e.currentTarget;
+            if (naturalHeight > naturalWidth) {
+              setPortraitMap(prev => prev[activeImgIndex] ? prev : { ...prev, [activeImgIndex]: true });
+            }
+          }}
+          onError={(e) => {
+            e.currentTarget.src = "/images/properties/gurdaspur_real_kothi.jpg";
+          }}
+          className={`relative w-full h-full transition-transform duration-700 ${
+            portraitMap[activeImgIndex]
+              ? 'object-contain group-hover:scale-[1.02]'
+              : 'object-cover group-hover:scale-105'
+          }`}
           loading="lazy"
         />
 

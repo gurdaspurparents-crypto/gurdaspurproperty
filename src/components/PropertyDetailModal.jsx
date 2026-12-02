@@ -39,7 +39,10 @@ import {
   Landmark,
   Ruler,
   Trees,
-  CheckCheck
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  ZoomIn
 } from 'lucide-react';
 import { addLead } from '../utils/storage';
 import { sendCustomerInquiryNotification } from '../utils/notificationService';
@@ -53,6 +56,7 @@ export default function PropertyDetailModal({
 }) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('All');
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [inquiryName, setInquiryName] = useState('');
   const [inquiryPhone, setInquiryPhone] = useState('');
   const [inquirySubmitted, setInquirySubmitted] = useState(false);
@@ -282,25 +286,123 @@ export default function PropertyDetailModal({
 
           {/* Image Showcase */}
           <div className="mb-6">
-            <div className="relative h-72 sm:h-96 rounded-2xl overflow-hidden bg-slate-900 shadow-md">
+            <div className="relative h-80 sm:h-[460px] rounded-2xl overflow-hidden bg-slate-950 shadow-md group">
+              {/* Blurred Ambient Backdrop so vertical/portrait photos never leave harsh bars */}
+              <img
+                src={currentDisplayImage.url}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-45 pointer-events-none select-none"
+              />
+
+              {/* Full Uncropped Main Image */}
               <img 
                 src={currentDisplayImage.url} 
                 alt={property.title}
-                className="w-full h-full object-cover transition-all duration-300"
+                onClick={() => setIsLightboxOpen(true)}
+                onError={(e) => {
+                  e.currentTarget.src = "/images/properties/gurdaspur_real_kothi.jpg";
+                }}
+                className="relative z-[1] w-full h-full object-contain cursor-zoom-in transition-all duration-300"
               />
               
               {/* Category Tag Badge */}
               {currentDisplayImage.tag && (
-                <div className="absolute top-3 left-3 bg-black/75 backdrop-blur-md text-white text-xs font-bold px-3 py-1 rounded-lg border border-white/20 shadow-xs flex items-center gap-1.5">
+                <div className="absolute top-3 left-3 z-10 bg-black/75 backdrop-blur-md text-white text-xs font-bold px-3 py-1 rounded-lg border border-white/20 shadow-xs flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                   <span>{currentDisplayImage.tag}</span>
                 </div>
               )}
 
-              <div className="absolute bottom-3 right-3 bg-black/70 backdrop-blur-md text-white text-xs px-2.5 py-1 rounded-full font-mono">
+              {/* Prev / Next Navigation Arrows */}
+              {filteredImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveImageIndex(prev => (prev === 0 ? filteredImages.length - 1 : prev - 1));
+                    }}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/65 hover:bg-black/90 text-white flex items-center justify-center shadow-lg transition-all cursor-pointer"
+                    aria-label="Previous photo"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveImageIndex(prev => (prev === filteredImages.length - 1 ? 0 : prev + 1));
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/65 hover:bg-black/90 text-white flex items-center justify-center shadow-lg transition-all cursor-pointer"
+                    aria-label="Next photo"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+
+              {/* Zoom Hint Pill */}
+              <button
+                type="button"
+                onClick={() => setIsLightboxOpen(true)}
+                className="absolute bottom-3 left-3 z-10 bg-black/70 hover:bg-black/90 backdrop-blur-md text-white text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Full Screen</span>
+              </button>
+
+              <div className="absolute bottom-3 right-3 z-10 bg-black/70 backdrop-blur-md text-white text-xs px-2.5 py-1 rounded-full font-mono">
                 {activeImageIndex + 1} / {filteredImages.length}
               </div>
             </div>
+
+            {/* Fullscreen Lightbox Viewer */}
+            {isLightboxOpen && (
+              <div
+                className="fixed inset-0 z-[70] bg-black/95 flex items-center justify-center p-4"
+                onClick={() => setIsLightboxOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setIsLightboxOpen(false)}
+                  className="absolute top-4 right-4 z-10 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
+                  aria-label="Close fullscreen photo"
+                >
+                  <X className="w-6 h-6" />
+                </button>
+                {filteredImages.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveImageIndex(prev => (prev === 0 ? filteredImages.length - 1 : prev - 1));
+                      }}
+                      className="absolute left-4 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft className="w-6 h-6" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveImageIndex(prev => (prev === filteredImages.length - 1 ? 0 : prev + 1));
+                      }}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white/15 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight className="w-6 h-6" />
+                    </button>
+                  </>
+                )}
+                <img
+                  src={currentDisplayImage.url}
+                  alt={property.title}
+                  onClick={(e) => e.stopPropagation()}
+                  className="max-w-full max-h-[90vh] object-contain rounded-xl shadow-2xl"
+                />
+              </div>
+            )}
 
             {/* Category Filter Pills (if multiple categories available) */}
             {availableTags.length > 0 && (
