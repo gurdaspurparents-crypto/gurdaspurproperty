@@ -307,12 +307,21 @@ export default function AdminModal({
       if (l.id === prop.sourceLeadId || l.publishedPropertyId === prop.id) return true;
       const pPrice = Number(prop.price) || 0;
       const lPrice = Number(l.price) || 0;
-      return (
-        pPrice > 0 &&
-        pPrice === lPrice &&
-        (l.locality || '').trim().toLowerCase() === (prop.location || '').trim().toLowerCase() &&
-        (!prop.category || !l.category || l.category.toLowerCase() === prop.category.toLowerCase())
-      );
+      const pLoc = (prop.location || '').trim().toLowerCase();
+      const lLoc = (l.locality || '').trim().toLowerCase();
+      const sameLoc = Boolean(pLoc && pLoc === lLoc);
+      if (pPrice > 0 && pPrice === lPrice && sameLoc) {
+        return true;
+      }
+      const sub = (l.subArea || '').trim().toLowerCase();
+      const city = (prop.cityArea || '').trim().toLowerCase();
+      if (sub.length >= 4 && city.includes(sub) && sameLoc) {
+        if ((l.frontWidth && prop.frontWidth && l.frontWidth === prop.frontWidth) ||
+            (l.category && prop.category && l.category.toLowerCase() === prop.category.toLowerCase())) {
+          return true;
+        }
+      }
+      return false;
     }) || null;
   };
 
@@ -1284,7 +1293,7 @@ export default function AdminModal({
                   }`}
                 >
                   <LayoutDashboard className="w-4 h-4" />
-                  Dashboard ({properties.length + leads.length})
+                  Dashboard ({properties.length + pendingSurveysCount + pendingLeadsCount})
                 </button>
 
                 <button
@@ -1362,9 +1371,11 @@ export default function AdminModal({
               {activeTab === 'dashboard' && (() => {
                 const q = dashboardSearch.trim().toLowerCase();
 
+                const linkedLeadIdsSet = new Set();
                 const propertyRows = properties.map((p) => {
                   const areaInfo = formatPropertyAreaInfo(p);
                   const linkedLead = findLinkedLeadForProperty(p);
+                  if (linkedLead?.id) linkedLeadIdsSet.add(linkedLead.id);
                   const priceLabel = formatIndianPriceLabel(p.price, p.purpose) || p.pricePerUnit || `₹${p.price || 0}`;
                   const combinedSubArea = [p.cityArea, p.privateAddress || linkedLead?.exactLocation]
                     .filter(Boolean)
@@ -1373,6 +1384,7 @@ export default function AdminModal({
                     rowKey: `prop-${p.id}`,
                     kind: 'property',
                     id: p.id,
+                    linkedLeadId: linkedLead?.id || p.sourceLeadId || '',
                     title: p.title || `${p.category || 'Property'} in ${p.location || 'Gurdaspur'}`,
                     category: p.category || 'plot',
                     purpose: p.purpose || 'buy',
@@ -1428,18 +1440,25 @@ export default function AdminModal({
                   };
                 });
 
-                const combinedRows = [...propertyRows, ...leadRows]
-                  .filter((row) => {
-                    if (dashboardFilter === 'properties') return row.kind === 'property';
-                    if (dashboardFilter === 'surveys') return row.kind === 'survey';
-                    if (dashboardFilter === 'leads') return row.kind === 'lead';
-                    if (dashboardFilter === 'pending') return row.isPending;
-                    return true;
-                  })
+                // Exclude approved surveys/leads already represented by a Live Property in the default "All" list
+                const uniqueLeadRowsForAll = leadRows.filter((lr) => lr.isPending || !linkedLeadIdsSet.has(lr.id));
+                const baseRows =
+                  dashboardFilter === 'properties'
+                    ? propertyRows
+                    : dashboardFilter === 'surveys'
+                    ? leadRows.filter((row) => row.kind === 'survey')
+                    : dashboardFilter === 'leads'
+                    ? leadRows.filter((row) => row.kind === 'lead')
+                    : dashboardFilter === 'pending'
+                    ? leadRows.filter((row) => row.isPending)
+                    : [...propertyRows, ...uniqueLeadRowsForAll];
+
+                const combinedRows = baseRows
                   .filter((row) => {
                     if (!q) return true;
                     const haystack = [
                       row.id,
+                      row.linkedLeadId,
                       row.title,
                       row.category,
                       row.locality,
@@ -1594,7 +1613,7 @@ export default function AdminModal({
 
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         {[
-                          { id: 'all', label: `All (${propertyRows.length + leadRows.length})` },
+                          { id: 'all', label: `All (${propertyRows.length + uniqueLeadRowsForAll.length})` },
                           { id: 'properties', label: `Live (${propertyRows.length})` },
                           { id: 'surveys', label: `Surveys (${surveys.length})` },
                           { id: 'leads', label: `Leads (${webLeads.length})` },
@@ -1674,6 +1693,9 @@ export default function AdminModal({
                                         </span>
                                       </div>
                                       <div className="font-mono text-[11px] font-bold text-slate-700 mt-1">{row.id}</div>
+                                      {row.linkedLeadId && (
+                                        <div className="text-[9px] text-emerald-700 font-semibold mt-0.5">From: {row.linkedLeadId}</div>
+                                      )}
                                       <div className="text-[10px] text-slate-400 mt-0.5">{formattedDate}</div>
                                     </td>
 
