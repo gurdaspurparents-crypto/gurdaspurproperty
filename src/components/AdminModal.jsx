@@ -137,6 +137,11 @@ export default function AdminModal({
     nearbyFacilities: [],
     location: 'Tibri Road',
     cityArea: '',
+    ownerName: '',
+    ownerPhone: '',
+    privateAddress: '',
+    surveyorName: '',
+    surveyorPhone: '',
     description: '',
     amenities: '30 Ft Wide Road, Immediate Registry, Clear Mutation',
     imageUrl: '/images/properties/gurdaspur_plotted_colony.jpg',
@@ -296,6 +301,21 @@ export default function AdminModal({
     saveProperties(updated);
   };
 
+  const findLinkedLeadForProperty = (prop) => {
+    if (!prop) return null;
+    return leads.find((l) => {
+      if (l.id === prop.sourceLeadId || l.publishedPropertyId === prop.id) return true;
+      const pPrice = Number(prop.price) || 0;
+      const lPrice = Number(l.price) || 0;
+      return (
+        pPrice > 0 &&
+        pPrice === lPrice &&
+        (l.locality || '').trim().toLowerCase() === (prop.location || '').trim().toLowerCase() &&
+        (!prop.category || !l.category || l.category.toLowerCase() === prop.category.toLowerCase())
+      );
+    }) || null;
+  };
+
   const handleOpenAddPropertyForm = () => {
     setActiveTab('properties');
     setEditingPropertyId(null);
@@ -309,8 +329,17 @@ export default function AdminModal({
       size: '',
       unit: 'Marla',
       sqft: '',
+      frontWidth: '',
+      depth: '',
+      dimensions: '',
+      roadWidth: '',
       location: 'Tibri Road',
       cityArea: '',
+      ownerName: '',
+      ownerPhone: '',
+      privateAddress: '',
+      surveyorName: '',
+      surveyorPhone: '',
       description: '',
       amenities: '30 Ft Wide Road, Immediate Registry, Clear Mutation',
       imageUrl: '/images/properties/gurdaspur_plotted_colony.jpg',
@@ -327,16 +356,17 @@ export default function AdminModal({
     setActiveTab('properties');
     setEditingPropertyId(prop.id);
     setPublishingLeadId(null);
+    const linkedLead = findLinkedLeadForProperty(prop);
     const areaInfo = formatPropertyAreaInfo(prop);
     const isNonRoom = ['plot', 'commercial', 'kothi', 'land'].includes((prop.category || '').toLowerCase()) ||
       /shop|plot|kothi|sco/i.test(prop.title || '');
     const hasStaleRoom = /room\s*set/i.test(String(prop.size || '')) || /room\s*set/i.test(String(prop.unit || ''));
-    const cleanUnit = (isNonRoom && (!prop.unit || hasStaleRoom))
-      ? (prop.category === 'commercial' || /shop|sco/i.test(prop.title || '') ? 'Sq. Ft.' : prop.category === 'land' ? 'Kanal' : 'Marla')
-      : (prop.unit || 'Marla');
     const cleanSize = (isNonRoom && hasStaleRoom)
       ? (areaInfo.sqftValue > 0 ? String(areaInfo.sqftValue) : '')
       : (prop.size || '');
+    const cleanUnit = (isNonRoom && (!prop.unit || hasStaleRoom))
+      ? (hasStaleRoom && areaInfo.sqftValue > 0 ? 'Sq. Ft.' : prop.category === 'commercial' || /shop|sco/i.test(prop.title || '') ? 'Sq. Ft.' : prop.category === 'land' ? 'Kanal' : 'Marla')
+      : (prop.unit || 'Marla');
     const cleanLocation = (!prop.location || prop.location === 'All Localities') ? 'Tibri Road' : prop.location;
 
     setPropForm({
@@ -375,7 +405,12 @@ export default function AdminModal({
       documents: prop.documents || null,
       nearbyFacilities: prop.nearbyFacilities || [],
       location: cleanLocation,
-      cityArea: prop.cityArea,
+      cityArea: prop.cityArea || '',
+      ownerName: prop.ownerName || linkedLead?.name || '',
+      ownerPhone: prop.ownerPhone || linkedLead?.phone || '',
+      privateAddress: prop.privateAddress || linkedLead?.exactLocation || '',
+      surveyorName: prop.surveyorName || linkedLead?.surveyorName || '',
+      surveyorPhone: prop.surveyorPhone || linkedLead?.surveyorPhone || '',
       description: prop.description,
       amenities: prop.amenities?.join(', ') || '',
       imageUrl: (typeof prop.images?.[0] === 'string' ? prop.images[0] : (prop.images?.[0]?.url || prop.images?.[0]?.dataUrl)) || prop.imageUrl || '',
@@ -442,6 +477,11 @@ export default function AdminModal({
       nearbyFacilities: lead.nearbyFacilities || [],
       location: lead.locality || 'Tibri Road',
       cityArea: lead.subArea ? `${lead.subArea}, ${lead.locality}, Gurdaspur` : `Near ${lead.locality}, Gurdaspur`,
+      ownerName: lead.name || '',
+      ownerPhone: lead.phone || '',
+      privateAddress: lead.exactLocation || '',
+      surveyorName: lead.surveyorName || '',
+      surveyorPhone: lead.surveyorPhone || '',
       description: lead.notes || `Prime verified ${lead.category || 'property'} located on ${lead.locality}. Road width: ${lead.roadWidth || '30 Feet'}. Clear government registry with authenticated mutation (Inteqaal). Direct deals handled via Travelx Gurdaspur Property Consultants.`,
       amenities: `${lead.roadWidth || '30 Ft Road'}, Immediate Registry, 100% Clear Mutation (Inteqaal), Verified Title`,
       imageUrl: leadImages.length > 0 ? (typeof leadImages[0] === 'string' ? leadImages[0] : leadImages[0].url) : defaultCover,
@@ -554,6 +594,11 @@ export default function AdminModal({
       nearbyFacilities: survey.nearbyFacilities || [],
       location: survey.locality || 'Tibri Road',
       cityArea: survey.subArea ? `${survey.subArea}, ${survey.locality}, Gurdaspur` : `${survey.locality}, Gurdaspur`,
+      ownerName: survey.name || '',
+      ownerPhone: survey.phone || '',
+      privateAddress: survey.exactLocation || '',
+      surveyorName: survey.surveyorName || '',
+      surveyorPhone: survey.surveyorPhone || '',
       description: desc,
       amenities: amenities,
       imageUrl: images[0],
@@ -640,6 +685,11 @@ export default function AdminModal({
       nearbyFacilities: lead.nearbyFacilities || [],
       location: lead.locality || 'Tibri Road',
       cityArea: lead.subArea ? `${lead.subArea}, ${lead.locality}, Gurdaspur` : `${lead.locality}, Gurdaspur`,
+      ownerName: lead.name || '',
+      ownerPhone: lead.phone || '',
+      privateAddress: lead.exactLocation || '',
+      surveyorName: lead.surveyorName || '',
+      surveyorPhone: lead.surveyorPhone || '',
       description: desc,
       amenities: lead.amenities ? (Array.isArray(lead.amenities) ? lead.amenities : lead.amenities.split(',').map(a => a.trim())) : ['Verified Title', 'Direct Deal', 'Tehsil Registry Ready'],
       imageUrl: images[0],
@@ -748,6 +798,11 @@ export default function AdminModal({
       nearbyFacilities: survey.nearbyFacilities || [],
       location: survey.locality || 'Tibri Road',
       cityArea: survey.subArea ? `${survey.subArea}, ${survey.locality}, Gurdaspur` : `${survey.locality}, Gurdaspur`,
+      ownerName: survey.name || '',
+      ownerPhone: survey.phone || '',
+      privateAddress: survey.exactLocation || '',
+      surveyorName: survey.surveyorName || '',
+      surveyorPhone: survey.surveyorPhone || '',
       description: desc,
       amenities: `${survey.parking || 'Parking'}, ${survey.electricityMeter || 'Sub-Meter'}, Physical GPS Verified Visit, Direct Landlord Deal`,
       imageUrl: images[0],
@@ -826,15 +881,40 @@ export default function AdminModal({
 
     let currentLeadsList = leads;
     const wasPublishingLead = Boolean(publishingLeadId);
+    let syncedLeadUpdated = false;
     if (publishingLeadId) {
-      currentLeadsList = updateLead(publishingLeadId, { surveyStatus: 'approved', status: 'approved' }, true);
+      currentLeadsList = updateLead(publishingLeadId, {
+        surveyStatus: 'approved',
+        status: 'approved',
+        name: propForm.ownerName || undefined,
+        phone: propForm.ownerPhone || undefined,
+        exactLocation: propForm.privateAddress || undefined,
+        surveyorName: propForm.surveyorName || undefined,
+        surveyorPhone: propForm.surveyorPhone || undefined
+      }, true);
       setLeads(currentLeadsList);
       setPublishingLeadId(null);
+      syncedLeadUpdated = true;
+    } else if (editingPropertyId) {
+      const targetProp = updated.find(p => p.id === editingPropertyId);
+      const linkedLead = findLinkedLeadForProperty(targetProp);
+      if (linkedLead) {
+        currentLeadsList = updateLead(linkedLead.id, {
+          name: propForm.ownerName || linkedLead.name,
+          phone: propForm.ownerPhone || linkedLead.phone,
+          exactLocation: propForm.privateAddress || linkedLead.exactLocation,
+          locality: propForm.location || linkedLead.locality,
+          surveyorName: propForm.surveyorName || linkedLead.surveyorName,
+          surveyorPhone: propForm.surveyorPhone || linkedLead.surveyorPhone
+        }, true);
+        setLeads(currentLeadsList);
+        syncedLeadUpdated = true;
+      }
     }
 
     setProperties(updated);
-    let syncRes = await saveProperties(updated, wasPublishingLead);
-    if (wasPublishingLead) {
+    let syncRes = await saveProperties(updated, wasPublishingLead || syncedLeadUpdated);
+    if (wasPublishingLead || syncedLeadUpdated) {
       syncRes = await pushCloudData(currentLeadsList, updated);
     }
     setShowPropertyForm(false);
@@ -1284,10 +1364,11 @@ export default function AdminModal({
 
                 const propertyRows = properties.map((p) => {
                   const areaInfo = formatPropertyAreaInfo(p);
-                  const linkedLead = leads.find(
-                    (l) => l.id === p.sourceLeadId || l.publishedPropertyId === p.id
-                  );
+                  const linkedLead = findLinkedLeadForProperty(p);
                   const priceLabel = formatIndianPriceLabel(p.price, p.purpose) || p.pricePerUnit || `₹${p.price || 0}`;
+                  const combinedSubArea = [p.cityArea, p.privateAddress || linkedLead?.exactLocation]
+                    .filter(Boolean)
+                    .join(' • ');
                   return {
                     rowKey: `prop-${p.id}`,
                     kind: 'property',
@@ -1296,7 +1377,7 @@ export default function AdminModal({
                     category: p.category || 'plot',
                     purpose: p.purpose || 'buy',
                     locality: p.location || 'Gurdaspur',
-                    subArea: p.cityArea || '',
+                    subArea: combinedSubArea,
                     areaDisplay: areaInfo.areaText,
                     sqftDisplay: areaInfo.sqftText,
                     dimensions: p.dimensions || (p.frontWidth && p.depth ? `${p.frontWidth} × ${p.depth}` : ''),
@@ -1304,9 +1385,9 @@ export default function AdminModal({
                     facing: p.facing || '',
                     priceDisplay: priceLabel,
                     isNegotiable: false,
-                    ownerName: linkedLead?.name || 'Gurdaspur Property Direct',
-                    ownerPhone: linkedLead?.phone || settings.primaryPhone || '',
-                    executiveName: linkedLead?.surveyorName || '',
+                    ownerName: p.ownerName || linkedLead?.name || 'Gurdaspur Property Direct',
+                    ownerPhone: p.ownerPhone || linkedLead?.phone || settings.primaryPhone || '',
+                    executiveName: p.surveyorName || linkedLead?.surveyorName || '',
                     dateStr: p.updatedAt || p.dateAdded || '',
                     isPending: false,
                     statusLabel: (p.status || 'available').replace('_', ' '),
@@ -1880,6 +1961,78 @@ export default function AdminModal({
                           </div>
                         </div>
 
+                        {/* Public Colony / Sub-Area & Private Admin Owner Contact / Address */}
+                        <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold uppercase text-amber-900 flex items-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5 text-amber-700" />
+                              <span>Address, Owner Mobile &amp; Contact Details (Admin Update)</span>
+                            </span>
+                            <span className="text-[10px] font-bold bg-white text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
+                              Mobile &amp; Exact Street Public Website par Hidden Rahega
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Owner / Landlord Name</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Rajesh Kumar / Landlord"
+                                value={propForm.ownerName || ''}
+                                onChange={(e) => setPropForm({ ...propForm, ownerName: e.target.value })}
+                                className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Owner Mobile / WhatsApp No.</label>
+                              <input
+                                type="tel"
+                                placeholder="e.g. 98765 43210"
+                                value={propForm.ownerPhone || ''}
+                                onChange={(e) => setPropForm({ ...propForm, ownerPhone: e.target.value })}
+                                className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-emerald-800"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Colony / Sub-Area (Website Label)</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Chahal Enclave, Gurdaspur"
+                                value={propForm.cityArea || ''}
+                                onChange={(e) => setPropForm({ ...propForm, cityArea: e.target.value })}
+                                className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] font-bold uppercase text-rose-700 mb-1">Exact Private Address (House / Street / Landmark — Admin Only)</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Near City Star Gym Wali Gali, H.No 14"
+                                value={propForm.privateAddress || ''}
+                                onChange={(e) => setPropForm({ ...propForm, privateAddress: e.target.value })}
+                                className="w-full bg-white border border-rose-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Executive Name</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Prince"
+                                value={propForm.surveyorName || ''}
+                                onChange={(e) => setPropForm({ ...propForm, surveyorName: e.target.value })}
+                                className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
                             <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Category</label>
@@ -2122,12 +2275,13 @@ export default function AdminModal({
                   )}
 
                   {/* Properties List Table */}
-                  <div className="border border-slate-200 rounded-2xl overflow-hidden">
-                    <table className="w-full text-left text-xs">
+                  <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+                    <table className="w-full text-left text-xs min-w-[760px]">
                       <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200 uppercase">
                         <tr>
                           <th className="p-3">Property</th>
-                          <th className="p-3">Location</th>
+                          <th className="p-3">Location &amp; Address</th>
+                          <th className="p-3">Owner Mobile</th>
                           <th className="p-3">Size</th>
                           <th className="p-3">Price</th>
                           <th className="p-3">Status</th>
@@ -2135,14 +2289,36 @@ export default function AdminModal({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {properties.map(p => (
+                        {properties.map(p => {
+                          const linkedLead = findLinkedLeadForProperty(p);
+                          const displayOwnerName = p.ownerName || linkedLead?.name || '';
+                          const displayOwnerPhone = p.ownerPhone || linkedLead?.phone || '';
+                          const displayPrivateAddr = p.privateAddress || linkedLead?.exactLocation || '';
+                          return (
                           <tr key={p.id} className="hover:bg-slate-50">
                             <td className="p-3">
                               <div className="font-bold text-slate-900">{p.title}</div>
                               <div className="text-[10px] text-slate-400 font-mono">{p.id} • {p.category}</div>
                             </td>
-                            <td className="p-3 text-slate-700 font-medium">{p.location}</td>
-                            <td className="p-3 text-slate-700 font-semibold">{p.size} {p.unit}</td>
+                            <td className="p-3 text-slate-700">
+                              <div className="font-semibold">{p.location}</div>
+                              {(p.cityArea || displayPrivateAddr) && (
+                                <div className="text-[10px] text-slate-500">
+                                  {p.cityArea}{displayPrivateAddr ? ` • 🔒 ${displayPrivateAddr}` : ''}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-3">
+                              {displayOwnerPhone ? (
+                                <div>
+                                  {displayOwnerName && <div className="font-bold text-slate-800">{displayOwnerName}</div>}
+                                  <div className="text-[11px] font-bold text-emerald-700">{displayOwnerPhone}</div>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] text-slate-400">Click Edit to add</span>
+                              )}
+                            </td>
+                            <td className="p-3 text-slate-700 font-semibold">{formatPropertyAreaInfo(p).areaText}</td>
                             <td className="p-3 text-emerald-700 font-bold">
                               ₹{(p.price >= 100000 ? (p.price / 100000).toFixed(2) + 'L' : p.price)}
                             </td>
@@ -2180,7 +2356,8 @@ export default function AdminModal({
                               </div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
