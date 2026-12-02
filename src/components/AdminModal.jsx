@@ -40,7 +40,8 @@ import {
   Ruler,
   FileText,
   FileCheck2,
-  Smartphone
+  Smartphone,
+  FileSpreadsheet
 } from 'lucide-react';
 import { 
   getLeads, 
@@ -55,6 +56,7 @@ import {
   pushCloudData,
   compressImageFileForWeb
 } from '../utils/storage';
+import { exportAllDataToExcel } from '../utils/excelExport';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
 import FieldSurveyPortal from './FieldSurveyPortal';
 import ExecutiveIdCardKit from './ExecutiveIdCardKit';
@@ -845,6 +847,29 @@ export default function AdminModal({
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadAllExcel = async () => {
+    try {
+      const { leads: syncedLeads, properties: syncedProps } = await syncCloudData();
+      const allLeads = syncedLeads || leads;
+      const allProps = syncedProps && syncedProps.length > 0 ? syncedProps : properties;
+      if (syncedLeads) setLeads(syncedLeads);
+      if (syncedProps && syncedProps.length > 0) setProperties(syncedProps);
+      const { totalRows } = exportAllDataToExcel({
+        leads: allLeads,
+        properties: allProps,
+        fileNamePrefix: 'GurdaspurProperty_AllData'
+      });
+      alert(`✅ Excel Downloaded Successfully!\n\nTotal Rows Exported: ${totalRows}\n(Surveys: ${allLeads.length}, Properties: ${allProps.length})`);
+    } catch (err) {
+      const { totalRows } = exportAllDataToExcel({
+        leads,
+        properties,
+        fileNamePrefix: 'GurdaspurProperty_AllData'
+      });
+      alert(`✅ Excel Downloaded (${totalRows} rows)!`);
+    }
+  };
+
   const handleRestoreBackup = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1104,8 +1129,18 @@ export default function AdminModal({
                       <p className="text-xs text-slate-400">Total {properties.length} properties displayed on website</p>
                     </div>
 
-                    <button
-                      onClick={() => {
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDownloadAllExcel}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-4 h-4" />
+                        Download All in Excel
+                      </button>
+
+                      <button
+                        onClick={() => {
                         setEditingPropertyId(null);
                         setPropForm({
                           title: '',
@@ -1134,6 +1169,7 @@ export default function AdminModal({
                       <Plus className="w-4 h-4" />
                       Add New Property
                     </button>
+                    </div>
                   </div>
 
                   {/* Add / Edit Form Modal inside */}
@@ -1497,7 +1533,15 @@ export default function AdminModal({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDownloadAllExcel}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs transition-all cursor-pointer shadow-xs"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Download Excel</span>
+                      </button>
                       <button
                         onClick={() => setShowImportModal(true)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold text-xs transition-all cursor-pointer shadow-xs"
@@ -2907,6 +2951,15 @@ export default function AdminModal({
                       </p>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleDownloadAllExcel}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-md transition-all cursor-pointer hover:scale-[1.02]"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>Download All Data (Excel .CSV)</span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={handleDownloadBackup}

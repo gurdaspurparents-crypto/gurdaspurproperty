@@ -28,10 +28,13 @@ import {
   Layers,
   AlertCircle,
   MessageCircle,
-  RefreshCcw
+  RefreshCcw,
+  Download,
+  FileSpreadsheet
 } from 'lucide-react';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
-import { addLead, getLeads, pushCloudData, syncCloudData, compressImageFileForWeb } from '../utils/storage';
+import { addLead, getLeads, getProperties, pushCloudData, syncCloudData, compressImageFileForWeb } from '../utils/storage';
+import { exportAllDataToExcel } from '../utils/excelExport';
 import { sendFieldSurveyNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
 import PropertyDocumentsSection from './PropertyDocumentsSection';
@@ -46,7 +49,32 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
     localStorage.getItem('gp_surveyor_phone') || ''
   );
   const [isSyncingPhone, setIsSyncingPhone] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [phoneSurveysCount, setPhoneSurveysCount] = useState(0);
+
+  const handleDownloadExcel = async () => {
+    setIsExportingExcel(true);
+    try {
+      const { leads: syncedLeads, properties: syncedProps } = await syncCloudData();
+      const allLeads = syncedLeads || getLeads();
+      const allProps = syncedProps || getProperties();
+      const { totalRows } = exportAllDataToExcel({
+        leads: allLeads,
+        properties: allProps,
+        fileNamePrefix: 'GurdaspurProperty_Agent_AllData'
+      });
+      alert(`✅ Excel File Downloaded!\n\nTotal Records Exported: ${totalRows}\n(All Field Surveys, Website Leads & Live Properties included)`);
+    } catch (err) {
+      const { totalRows } = exportAllDataToExcel({
+        leads: getLeads(),
+        properties: getProperties(),
+        fileNamePrefix: 'GurdaspurProperty_Agent_AllData'
+      });
+      alert(`✅ Excel File Downloaded (${totalRows} records)!`);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
 
   // Sync existing surveys safely with cloud on executive portal load
   useEffect(() => {
@@ -398,40 +426,52 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
         </button>
       </div>
 
-      {/* Phone Surveys Sync Banner */}
-      {phoneSurveysCount > 0 && (
-        <div className="bg-emerald-950/90 border border-emerald-500/50 rounded-2xl p-3 mb-4 text-white flex items-center justify-between text-xs shadow-md">
-          <div>
-            <div className="font-extrabold text-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              <span>Surveys Logged on this Phone: {phoneSurveysCount}</span>
-            </div>
-            <div className="text-[11px] text-slate-300 mt-0.5">
-              Tap below to ensure all entries appear in the Owner Admin Panel.
-            </div>
+      {/* Agent Excel Export & Cloud Sync Actions Bar */}
+      <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-3 mb-4 text-white flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-md">
+        <div>
+          <div className="font-extrabold text-emerald-300 flex items-center gap-1.5">
+            <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+            <span>Agent Data Export &amp; Sync {phoneSurveysCount > 0 ? `(${phoneSurveysCount} Surveys)` : ''}</span>
           </div>
+          <div className="text-[11px] text-slate-300 mt-0.5">
+            Download all surveys, leads &amp; properties in Excel (.CSV) or sync to Owner.
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            disabled={isSyncingPhone}
-            onClick={async () => {
-              setIsSyncingPhone(true);
-              await syncCloudData();
-              const res = await pushCloudData();
-              setIsSyncingPhone(false);
-              if (res?.success) {
-                setCloudSynced(true);
-                alert("✅ Synced! All surveys on this phone are now transmitted to the Owner Admin Panel.");
-              } else {
-                alert("⚠️ Network issue while syncing to cloud. Please check internet connection and tap Sync again.");
-              }
-            }}
-            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold rounded-xl cursor-pointer text-xs flex items-center gap-1.5 shadow-sm transition-all shrink-0"
+            disabled={isExportingExcel}
+            onClick={handleDownloadExcel}
+            className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-extrabold rounded-xl cursor-pointer text-xs flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-60"
           >
-            <RefreshCcw className={`w-3.5 h-3.5 ${isSyncingPhone ? 'animate-spin' : ''}`} />
-            <span>{isSyncingPhone ? 'Syncing...' : 'Sync to Owner'}</span>
+            <Download className="w-3.5 h-3.5" />
+            <span>{isExportingExcel ? 'Preparing...' : 'Download in Excel'}</span>
           </button>
+
+          {phoneSurveysCount > 0 && (
+            <button
+              type="button"
+              disabled={isSyncingPhone}
+              onClick={async () => {
+                setIsSyncingPhone(true);
+                await syncCloudData();
+                const res = await pushCloudData();
+                setIsSyncingPhone(false);
+                if (res?.success) {
+                  setCloudSynced(true);
+                  alert("✅ Synced! All surveys on this phone are now transmitted to the Owner Admin Panel.");
+                } else {
+                  alert("⚠️ Network issue while syncing to cloud. Please check internet connection and tap Sync again.");
+                }
+              }}
+              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold rounded-xl cursor-pointer text-xs flex items-center gap-1.5 shadow-sm transition-all"
+            >
+              <RefreshCcw className={`w-3.5 h-3.5 ${isSyncingPhone ? 'animate-spin' : ''}`} />
+              <span>{isSyncingPhone ? 'Syncing...' : 'Sync to Owner'}</span>
+            </button>
+          )}
         </div>
-      )}
+      </div>
 
       {submitted ? (
         /* Success Confirmation Screen */
