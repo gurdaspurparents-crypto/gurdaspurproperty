@@ -202,15 +202,41 @@ export default function PropertyParametersSection({
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
               Front Road Width
             </label>
-            <select
-              value={formData.roadWidth || '30 Feet Wide Road'}
-              onChange={(e) => handleFieldChange('roadWidth', e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-900"
-            >
-              {ROAD_WIDTHS.map(rw => (
-                <option key={rw} value={rw}>{rw}</option>
-              ))}
-            </select>
+            {(() => {
+              const curRoad = formData.roadWidth ?? '30 Feet Wide Road';
+              const isPreset = ROAD_WIDTHS.includes(curRoad);
+              return (
+                <div className="space-y-1.5">
+                  <select
+                    value={isPreset ? curRoad : '__custom__'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        handleFieldChange('roadWidth', isPreset ? '' : curRoad);
+                      } else {
+                        handleFieldChange('roadWidth', val);
+                      }
+                    }}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                  >
+                    {ROAD_WIDTHS.map(rw => (
+                      <option key={rw} value={rw}>{rw}</option>
+                    ))}
+                    <option value="__custom__">✏️ Enter Manually (Custom Road Size)...</option>
+                  </select>
+                  {!isPreset && (
+                    <input
+                      type="text"
+                      value={curRoad}
+                      onChange={(e) => handleFieldChange('roadWidth', e.target.value)}
+                      placeholder="e.g. 18 Feet Road, 22 Ft Street, 12 Ft Gali"
+                      className="w-full bg-emerald-50/50 border border-emerald-400 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:outline-none"
+                      autoFocus
+                    />
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex items-center gap-3 pt-4">
