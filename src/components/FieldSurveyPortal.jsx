@@ -31,7 +31,7 @@ import {
   RefreshCcw
 } from 'lucide-react';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
-import { addLead, getLeads, pushCloudData, syncCloudData } from '../utils/storage';
+import { addLead, getLeads, pushCloudData, syncCloudData, compressImageFileForWeb } from '../utils/storage';
 import { sendFieldSurveyNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
 import PropertyDocumentsSection from './PropertyDocumentsSection';
@@ -208,37 +208,10 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
 
     for (const file of files) {
       if (uploadedImages.length + newImages.length >= 12) break;
-      const reader = new FileReader();
-      const readPromise = new Promise((resolve) => {
-        reader.onload = (event) => {
-          const img = new Image();
-          img.onload = () => {
-            const canvas = document.createElement('canvas');
-            const maxDim = 1100;
-            let width = img.width;
-            let height = img.height;
-
-            if (width > height && width > maxDim) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else if (height > maxDim) {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL('image/jpeg', 0.75));
-          };
-          img.src = event.target.result;
-        };
-        reader.readAsDataURL(file);
-      });
-
-      const compressed = await readPromise;
-      newImages.push(compressed);
+      const compressed = await compressImageFileForWeb(file, 35000);
+      if (compressed) {
+        newImages.push(compressed);
+      }
     }
 
     setUploadedImages((prev) => [...prev, ...newImages]);
@@ -1044,7 +1017,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
                   onChange={(e) => setLocality(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
                 >
-                  {GURDASPUR_LOCALITIES.map((loc) => (
+                  {GURDASPUR_LOCALITIES.filter(l => l !== 'All Localities').map((loc) => (
                     <option key={loc} value={loc}>{loc}</option>
                   ))}
                 </select>

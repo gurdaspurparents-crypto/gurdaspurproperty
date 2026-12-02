@@ -44,7 +44,7 @@ export const markPropertyDeleted = (propId) => {
   } catch (e) {}
 };
 
-function compressDataUrlForCloud(dataUrl, maxLength = 32000) {
+export function compressDataUrlForCloud(dataUrl, maxLength = 35000) {
   return new Promise((resolve) => {
     if (!dataUrl || typeof dataUrl !== 'string') return resolve(null);
     if (!dataUrl.startsWith('data:image/')) return resolve(dataUrl);
@@ -54,32 +54,59 @@ function compressDataUrlForCloud(dataUrl, maxLength = 32000) {
     const img = new Image();
     img.onload = () => {
       try {
-        const canvas = document.createElement('canvas');
-        const MAX_DIM = 760;
-        let w = img.width;
-        let h = img.height;
-        if (w > h && w > MAX_DIM) {
-          h = Math.round((h * MAX_DIM) / w);
-          w = MAX_DIM;
-        } else if (h > MAX_DIM) {
-          w = Math.round((w * MAX_DIM) / h);
-          h = MAX_DIM;
+        const steps = [
+          { dim: 800, q: 0.58 },
+          { dim: 640, q: 0.45 },
+          { dim: 500, q: 0.36 },
+          { dim: 400, q: 0.30 }
+        ];
+        let best = null;
+        for (const step of steps) {
+          const canvas = document.createElement('canvas');
+          let w = img.width;
+          let h = img.height;
+          if (w > h && w > step.dim) {
+            h = Math.round((h * step.dim) / w);
+            w = step.dim;
+          } else if (h > step.dim) {
+            w = Math.round((w * step.dim) / h);
+            h = step.dim;
+          }
+          canvas.width = Math.max(1, w);
+          canvas.height = Math.max(1, h);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const out = canvas.toDataURL('image/jpeg', step.q);
+          best = out;
+          if (out.length <= maxLength) {
+            return resolve(out);
+          }
         }
-        canvas.width = Math.max(1, w);
-        canvas.height = Math.max(1, h);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        let out = canvas.toDataURL('image/jpeg', 0.55);
-        if (out.length > maxLength) {
-          out = canvas.toDataURL('image/jpeg', 0.36);
-        }
-        resolve(out.length <= maxLength ? out : null);
+        resolve(best && best.length <= 45000 ? best : null);
       } catch (_) {
         resolve(null);
       }
     };
     img.onerror = () => resolve(null);
     img.src = dataUrl;
+  });
+}
+
+export function compressImageFileForWeb(file, maxLength = 35000) {
+  return new Promise((resolve) => {
+    if (!file) return resolve(null);
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const raw = event.target?.result;
+      if (!raw || typeof raw !== 'string') return resolve(null);
+      const compressed = await compressDataUrlForCloud(raw, maxLength);
+      if (!compressed && file.name && /\.(dng|raw|nef|cr2|arw|heic)$/i.test(file.name)) {
+        alert(`"${file.name}" format is not supported by web browsers. Please select a JPG/PNG photo or take a normal camera photo/screenshot.`);
+      }
+      resolve(compressed);
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
   });
 }
 
@@ -180,10 +207,11 @@ export const getProperties = () => {
 export const saveProperties = (properties) => {
   try {
     safeSetLocalStorage(PROPERTIES_KEY, JSON.stringify(properties));
-    // Asynchronously sync custom properties to cloud
-    pushCloudData(null, properties);
+    // Asynchronously sync custom properties to cloud and return promise
+    return pushCloudData(null, properties);
   } catch (e) {
     console.error("Error saving properties", e);
+    return Promise.resolve({ success: false });
   }
 };
 
@@ -527,10 +555,14 @@ export async function syncCloudData() {
         const exTime = new Date(existing.updatedAt || existing.dateAdded || 0).getTime();
         const clTime = new Date(cp.updatedAt || cp.dateAdded || 0).getTime();
         const merged = clTime >= exTime ? { ...existing, ...cp } : { ...cp, ...existing };
-        // Keep local real photo if cloud copy had empty images
-        if (existing.images && existing.images.length > 0 && (!cp.images || cp.images.length === 0)) {
-          merged.images = existing.images;
-          merged.imageUrl = existing.imageUrl || existing.images[0];
+        const existingRealImgs = (existing.images || []).filter(i => i && (typeof i === 'string' ? i : (i.url || i.dataUrl)));
+        const cloudHasRealImgs = Array.isArray(cp.images) && cp.images.some(i => i && (typeof i === 'string' ? i : (i.url || i.dataUrl)));
+        // Never overwrite real local photos with empty cloud images or default stock placeholder
+        if (!cloudHasRealImgs && (existingRealImgs.length > 0 || (existing.imageUrl && existing.imageUrl.startsWith('data:image/')))) {
+          merged.images = existingRealImgs.length > 0 ? existingRealImgs : [existing.imageUrl];
+          merged.imageUrl = (existing.imageUrl && existing.imageUrl.startsWith('data:image/'))
+            ? existing.imageUrl
+            : merged.images[0];
         }
         customMap.set(cp.id, merged);
       }
@@ -548,8 +580,8 @@ export async function syncCloudData() {
       if (!p || !p.id || initialIds.has(p.id)) return false;
       const cp = cloudPropMap.get(p.id);
       if (!cp) return true;
-      const localHasPhoto = Array.isArray(p.images) && p.images.length > 0;
-      const cloudMissingPhoto = !Array.isArray(cp.images) || cp.images.length === 0;
+      const localHasPhoto = (Array.isArray(p.images) && p.images.length > 0) || (typeof p.imageUrl === 'string' && p.imageUrl.startsWith('data:image/'));
+      const cloudMissingPhoto = (!Array.isArray(cp.images) || cp.images.length === 0) && !(typeof cp.imageUrl === 'string' && cp.imageUrl.startsWith('data:image/'));
       return localHasPhoto && cloudMissingPhoto;
     });
     if (hasUnsyncedLocalLeads || hasUnsyncedLocalProps) {

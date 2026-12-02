@@ -25,7 +25,7 @@ import {
   Clock,
   ShieldCheck
 } from 'lucide-react';
-import { addLead } from '../utils/storage';
+import { addLead, compressImageFileForWeb } from '../utils/storage';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
 import { sendPropertyPostNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
@@ -124,44 +124,7 @@ export default function PostPropertyModal({ isOpen, onClose, settings, customerU
   const MAX_PHOTOS = 15;
 
   // Client-side image compression to support 15 photos safely in storage
-  const compressImage = (file) => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.src = event.target.result;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 1200;
-          const MAX_HEIGHT = 1200;
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > MAX_WIDTH) {
-              height *= MAX_WIDTH / width;
-              width = MAX_WIDTH;
-            }
-          } else {
-            if (height > MAX_HEIGHT) {
-              width *= MAX_HEIGHT / height;
-              height = MAX_HEIGHT;
-            }
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
-          resolve(dataUrl);
-        };
-        img.onerror = () => resolve(event.target.result);
-      };
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-    });
-  };
+  const compressImage = (file) => compressImageFileForWeb(file, 35000);
 
   const handleImageUpload = async (e) => {
     const files = Array.from(e.target.files);

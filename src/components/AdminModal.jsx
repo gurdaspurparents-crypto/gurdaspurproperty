@@ -52,7 +52,8 @@ import {
   saveSettings, 
   resetToDefault,
   syncCloudData,
-  pushCloudData 
+  pushCloudData,
+  compressImageFileForWeb
 } from '../utils/storage';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
 import FieldSurveyPortal from './FieldSurveyPortal';
@@ -314,8 +315,8 @@ export default function AdminModal({
       cityArea: prop.cityArea,
       description: prop.description,
       amenities: prop.amenities?.join(', ') || '',
-      imageUrl: prop.images?.[0] || '',
-      images: prop.images || [],
+      imageUrl: (typeof prop.images?.[0] === 'string' ? prop.images[0] : (prop.images?.[0]?.url || prop.images?.[0]?.dataUrl)) || prop.imageUrl || '',
+      images: (prop.images && prop.images.length > 0) ? prop.images : (prop.imageUrl ? [prop.imageUrl] : []),
       videoUrl: prop.videoUrl || '',
       badge: prop.badge || 'Hot Deal',
       verified: prop.verified !== false,
@@ -389,7 +390,7 @@ export default function AdminModal({
     setShowPropertyForm(true);
   };
 
-  const handleApproveSurveyLead = (survey) => {
+  const handleApproveSurveyLead = async (survey) => {
     const priceNum = parseFloat(survey.price) || 0;
     const isRent = survey.purpose === 'rent';
     const sizeStr = survey.size || (survey.category === 'room' ? '1 Room Set' : '10 Marla');
@@ -459,7 +460,7 @@ export default function AdminModal({
 
     const updatedProps = [newProp, ...properties];
     setProperties(updatedProps);
-    saveProperties(updatedProps);
+    await saveProperties(updatedProps);
 
     const updatedLeads = updateLead(survey.id, { surveyStatus: 'approved' });
     setLeads(updatedLeads);
@@ -467,7 +468,7 @@ export default function AdminModal({
     alert(`✅ Survey Approved & Published Successfully!\n\nListing ID: ${newId}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`);
   };
 
-  const handleApproveCustomerSubmission = (lead) => {
+  const handleApproveCustomerSubmission = async (lead) => {
     const isRent = lead.purpose === 'rent';
     const priceNum = parseFloat(lead.price) || 0;
     const sizeStr = lead.size || (lead.category === 'room' ? '1 Room Set' : '10 Marla');
@@ -481,9 +482,10 @@ export default function AdminModal({
       ? '/images/properties/punjab_tubewell_farm.jpg'
       : '/images/properties/gurdaspur_plotted_colony.jpg';
 
-    const images = (lead.images && lead.images.length > 0)
-      ? lead.images.map(img => typeof img === 'string' ? img : (img.url || img.dataUrl || defaultCover))
-      : [defaultCover];
+    const validLeadImages = (lead.images || [])
+      .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
+      .filter(Boolean);
+    const images = validLeadImages.length > 0 ? validLeadImages : [defaultCover];
 
     let desc = lead.notes || `${sizeStr} available for ${isRent ? 'immediate rent' : 'sale'} in ${lead.locality}, Gurdaspur. Clear title verified with Punjab revenue records. Direct deals handled via Travelx Gurdaspur Property Consultants.`;
 
@@ -542,7 +544,7 @@ export default function AdminModal({
 
     const updatedProps = [newProp, ...properties];
     setProperties(updatedProps);
-    saveProperties(updatedProps);
+    await saveProperties(updatedProps);
 
     const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved' });
     setLeads(updatedLeads);
@@ -633,24 +635,25 @@ export default function AdminModal({
     setShowPropertyForm(true);
   };
 
-  const handleSaveProperty = (e) => {
+  const handleSaveProperty = async (e) => {
     e.preventDefault();
     const amenitiesArray = propForm.amenities.split(',').map(a => a.trim()).filter(Boolean);
     const numericPrice = parseFloat(propForm.price) || 0;
     const parsedSizeNum = parseFloat(propForm.size);
     const finalSize = !isNaN(parsedSizeNum) && parsedSizeNum > 0 ? parsedSizeNum : (propForm.size || '10 Marla');
     const numericSqft = parseFloat(propForm.sqft) || (propForm.unit === 'Marla' ? (parsedSizeNum || 10) * 225 : (parsedSizeNum || 1) * 5445);
-    const resolvedImages = (propForm.images && propForm.images.length > 0)
-      ? propForm.images
-      : [propForm.imageUrl];
+    let resolvedImages = (propForm.images && propForm.images.length > 0 ? propForm.images : [propForm.imageUrl])
+      .filter(Boolean);
 
-    if (propForm.imageUrl && resolvedImages[0] !== propForm.imageUrl) {
-      resolvedImages[0] = propForm.imageUrl;
+    if (propForm.imageUrl && !propForm.imageUrl.startsWith('/images/properties/') && resolvedImages[0] !== propForm.imageUrl) {
+      resolvedImages = [propForm.imageUrl, ...resolvedImages.filter(i => i !== propForm.imageUrl)];
     }
+    const finalImageUrl = resolvedImages[0] || propForm.imageUrl || '/images/properties/gurdaspur_plotted_colony.jpg';
 
     const nowIso = new Date().toISOString();
+    let updated;
     if (editingPropertyId) {
-      const updated = properties.map(p => {
+      updated = properties.map(p => {
         if (p.id === editingPropertyId) {
           return {
             ...p,
@@ -659,15 +662,14 @@ export default function AdminModal({
             size: finalSize,
             sqft: numericSqft,
             amenities: amenitiesArray,
-            images: resolvedImages,
+            imageUrl: finalImageUrl,
+            images: resolvedImages.length > 0 ? resolvedImages : [finalImageUrl],
             videoUrl: propForm.videoUrl || '',
             updatedAt: nowIso
           };
         }
         return p;
       });
-      setProperties(updated);
-      saveProperties(updated);
     } else {
       const newId = `GP-${Math.floor(100 + Math.random() * 900)}`;
       const newProp = {
@@ -677,62 +679,28 @@ export default function AdminModal({
         size: finalSize,
         sqft: numericSqft,
         amenities: amenitiesArray,
-        images: resolvedImages,
+        imageUrl: finalImageUrl,
+        images: resolvedImages.length > 0 ? resolvedImages : [finalImageUrl],
         videoUrl: propForm.videoUrl || '',
         status: 'available',
         dateAdded: nowIso.split('T')[0],
         updatedAt: nowIso
       };
-      const updated = [newProp, ...properties];
-      setProperties(updated);
-      saveProperties(updated);
+      updated = [newProp, ...properties];
     }
 
+    setProperties(updated);
+    const syncRes = await saveProperties(updated);
     setShowPropertyForm(false);
     setEditingPropertyId(null);
+    if (syncRes?.success) {
+      alert("✅ Property Saved & Synced to Live Website (All Devices)!");
+    } else {
+      alert("⚠️ Saved locally, but cloud sync had a network error. Click 'Sync Cloud Surveys' when online.");
+    }
   };
 
-  const compressImageFile = (file) => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.src = event.target.result;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 900;
-          const MAX_HEIGHT = 900;
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > MAX_WIDTH) {
-              height *= MAX_WIDTH / width;
-              width = MAX_WIDTH;
-            }
-          } else {
-            if (height > MAX_HEIGHT) {
-              width *= MAX_HEIGHT / height;
-              height = MAX_HEIGHT;
-            }
-          }
-
-          canvas.width = Math.round(width);
-          canvas.height = Math.round(height);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          let dataUrl = canvas.toDataURL('image/jpeg', 0.58);
-          if (dataUrl.length > 32000) {
-            dataUrl = canvas.toDataURL('image/jpeg', 0.42);
-          }
-          resolve(dataUrl);
-        };
-        img.onerror = () => resolve(event.target.result);
-      };
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-    });
-  };
+  const compressImageFile = (file) => compressImageFileForWeb(file, 35000);
 
   const handleDeleteLeadPhoto = (leadId, photoIndex, e) => {
     e.preventDefault();
@@ -806,15 +774,22 @@ export default function AdminModal({
   const handleAddPhotosToPropForm = async (e) => {
     const files = Array.from(e.target.files);
     if (!files.length) return;
-    const currentImages = propForm.images && propForm.images.length > 0
+    // Drop stock placeholder images when admin uploads real property photos
+    const currentImages = (propForm.images && propForm.images.length > 0
       ? propForm.images
-      : (propForm.imageUrl ? [propForm.imageUrl] : []);
+      : (propForm.imageUrl ? [propForm.imageUrl] : [])
+    ).filter(img => img && (typeof img !== 'string' || !img.startsWith('/images/properties/')));
+
     const compressedList = await Promise.all(files.map(compressImageFile));
     const valid = compressedList.filter(Boolean);
+    if (valid.length === 0) {
+      e.target.value = '';
+      return;
+    }
     const updated = [...currentImages, ...valid];
     setPropForm({
       ...propForm,
-      imageUrl: updated[0] || propForm.imageUrl,
+      imageUrl: updated[0] || '',
       images: updated
     });
     e.target.value = '';

@@ -259,7 +259,9 @@ export default function PropertyCard({
             <div>
               <div className="text-[10px] uppercase font-bold text-slate-400">Total Area</div>
               <div className="text-xs font-black text-slate-900 mt-0.5">
-                {property.size} {property.unit}
+                {property.size && String(property.size) !== '0'
+                  ? `${property.size} ${property.unit || ''}`.trim()
+                  : (property.dimensions || 'Standard Unit')}
               </div>
             </div>
 

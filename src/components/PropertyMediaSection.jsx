@@ -14,6 +14,7 @@ import {
   Tag, 
   Layers 
 } from 'lucide-react';
+import { compressImageFileForWeb } from '../utils/storage';
 
 export const PHOTO_CATEGORIES = [
   'Property Front View',
@@ -53,49 +54,8 @@ export default function PropertyMediaSection({
     return cat !== 'Plot Boundaries' && cat !== 'Commercial Frontage';
   });
 
-  // Client-side image compression
-  const compressImage = (file) => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.src = event.target.result;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 900;
-          const MAX_HEIGHT = 900;
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > MAX_WIDTH) {
-              height *= MAX_WIDTH / width;
-              width = MAX_WIDTH;
-            }
-          } else {
-            if (height > MAX_HEIGHT) {
-              width *= MAX_HEIGHT / height;
-              height = MAX_HEIGHT;
-            }
-          }
-
-          canvas.width = Math.round(width);
-          canvas.height = Math.round(height);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          let dataUrl = canvas.toDataURL('image/jpeg', 0.6);
-          // Re-compress slightly if over 38KB so photos sync cleanly across devices
-          if (dataUrl.length > 38000) {
-            dataUrl = canvas.toDataURL('image/jpeg', 0.45);
-          }
-          resolve(dataUrl);
-        };
-        img.onerror = () => resolve(event.target.result);
-      };
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-    });
-  };
+  // Client-side image compression (synced to <= 35KB JPEG for cross-device cloud delivery)
+  const compressImage = (file) => compressImageFileForWeb(file, 35000);
 
   const handlePhotoUpload = async (e) => {
     const files = Array.from(e.target.files || []);
