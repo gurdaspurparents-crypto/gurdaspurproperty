@@ -41,7 +41,9 @@ import {
   FileText,
   FileCheck2,
   Smartphone,
-  FileSpreadsheet
+  FileSpreadsheet,
+  LayoutDashboard,
+  Search
 } from 'lucide-react';
 import { 
   getLeads, 
@@ -55,6 +57,9 @@ import {
   syncCloudData,
   pushCloudData,
   reconcileApprovedLeads,
+  getAdminSession,
+  setAdminSession,
+  clearAdminSession,
   compressImageFileForWeb,
   formatPropertyAreaInfo,
   computeSqftFromArea,
@@ -77,11 +82,14 @@ export default function AdminModal({
   settings, 
   setSettings 
 }) {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [authRole, setAuthRole] = useState(null); // 'admin' | 'surveyor'
+  const [initialAdminSession] = useState(() => getAdminSession());
+  const [isAuthenticated, setIsAuthenticated] = useState(Boolean(initialAdminSession?.authenticated));
+  const [authRole, setAuthRole] = useState(initialAdminSession?.role || null); // 'admin' | 'surveyor'
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
-  const [activeTab, setActiveTab] = useState('properties'); // 'properties' | 'surveys' | 'leads' | 'id_cards' | 'settings'
+  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'properties' | 'surveys' | 'leads' | 'id_cards' | 'settings'
+  const [dashboardFilter, setDashboardFilter] = useState('all'); // 'all' | 'properties' | 'surveys' | 'leads' | 'pending'
+  const [dashboardSearch, setDashboardSearch] = useState('');
   const [surveyFilter, setSurveyFilter] = useState('all'); // 'all' | 'pending' | 'approved'
   const [leadFilter, setLeadFilter] = useState('all'); // 'all' | 'pending' | 'approved'
   const [leads, setLeads] = useState([]);
@@ -252,10 +260,13 @@ export default function AdminModal({
     e.preventDefault();
     const cleanInput = pinInput.trim();
     if (cleanInput === '4051#' || cleanInput === settings.adminPin) {
+      setAdminSession('admin');
       setIsAuthenticated(true);
       setAuthRole('admin');
+      setActiveTab('dashboard');
       setPinError(false);
     } else if (cleanInput === '2026#' || cleanInput === (settings.surveyorPin || '2026#')) {
+      setAdminSession('surveyor');
       setIsAuthenticated(true);
       setAuthRole('surveyor');
       setPinError(false);
@@ -285,7 +296,35 @@ export default function AdminModal({
     saveProperties(updated);
   };
 
+  const handleOpenAddPropertyForm = () => {
+    setActiveTab('properties');
+    setEditingPropertyId(null);
+    setPublishingLeadId(null);
+    setPropForm({
+      title: '',
+      category: 'plot',
+      purpose: 'buy',
+      price: '',
+      pricePerUnit: '',
+      size: '',
+      unit: 'Marla',
+      sqft: '',
+      location: 'Tibri Road',
+      cityArea: '',
+      description: '',
+      amenities: '30 Ft Wide Road, Immediate Registry, Clear Mutation',
+      imageUrl: '/images/properties/gurdaspur_plotted_colony.jpg',
+      images: [],
+      videoUrl: '',
+      badge: 'Hot Deal',
+      verified: true,
+      facing: 'East'
+    });
+    setShowPropertyForm(true);
+  };
+
   const handleEditClick = (prop) => {
+    setActiveTab('properties');
     setEditingPropertyId(prop.id);
     setPublishingLeadId(null);
     const areaInfo = formatPropertyAreaInfo(prop);
@@ -1006,9 +1045,9 @@ export default function AdminModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5 animate-in fade-in duration-200">
       <div 
-        className="bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-100 relative text-slate-900"
+        className="bg-white rounded-3xl max-w-7xl w-full max-h-[94vh] overflow-y-auto shadow-2xl border border-slate-100 relative text-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         
@@ -1049,6 +1088,7 @@ export default function AdminModal({
             {isAuthenticated && (
               <button
                 onClick={() => {
+                  clearAdminSession();
                   setIsAuthenticated(false);
                   setAuthRole(null);
                   setPinInput('');
@@ -1115,6 +1155,7 @@ export default function AdminModal({
                 settings={settings} 
                 onSurveySubmitted={() => setLeads(getLeads())}
                 onLogout={() => {
+                  clearAdminSession();
                   setIsAuthenticated(false);
                   setAuthRole(null);
                   setPinInput('');
@@ -1154,6 +1195,18 @@ export default function AdminModal({
 
               {/* Navigation Tabs */}
               <div className="flex flex-wrap border-b border-slate-200 pb-3 mb-6 gap-2">
+                <button
+                  onClick={() => { setActiveTab('dashboard'); setShowPropertyForm(false); }}
+                  className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    activeTab === 'dashboard' 
+                      ? 'bg-indigo-600 text-white shadow-xs' 
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  Dashboard ({properties.length + leads.length})
+                </button>
+
                 <button
                   onClick={() => { setActiveTab('properties'); setShowPropertyForm(false); }}
                   className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
@@ -1225,6 +1278,535 @@ export default function AdminModal({
                 </button>
               </div>
 
+              {/* TAB 0: MASTER LIST-WISE ADMIN DASHBOARD */}
+              {activeTab === 'dashboard' && (() => {
+                const q = dashboardSearch.trim().toLowerCase();
+
+                const propertyRows = properties.map((p) => {
+                  const areaInfo = formatPropertyAreaInfo(p);
+                  const linkedLead = leads.find(
+                    (l) => l.id === p.sourceLeadId || l.publishedPropertyId === p.id
+                  );
+                  const priceLabel = formatIndianPriceLabel(p.price, p.purpose) || p.pricePerUnit || `₹${p.price || 0}`;
+                  return {
+                    rowKey: `prop-${p.id}`,
+                    kind: 'property',
+                    id: p.id,
+                    title: p.title || `${p.category || 'Property'} in ${p.location || 'Gurdaspur'}`,
+                    category: p.category || 'plot',
+                    purpose: p.purpose || 'buy',
+                    locality: p.location || 'Gurdaspur',
+                    subArea: p.cityArea || '',
+                    areaDisplay: areaInfo.areaText,
+                    sqftDisplay: areaInfo.sqftText,
+                    dimensions: p.dimensions || (p.frontWidth && p.depth ? `${p.frontWidth} × ${p.depth}` : ''),
+                    roadWidth: p.roadWidth || '',
+                    facing: p.facing || '',
+                    priceDisplay: priceLabel,
+                    isNegotiable: false,
+                    ownerName: linkedLead?.name || 'Gurdaspur Property Direct',
+                    ownerPhone: linkedLead?.phone || settings.primaryPhone || '',
+                    executiveName: linkedLead?.surveyorName || '',
+                    dateStr: p.updatedAt || p.dateAdded || '',
+                    isPending: false,
+                    statusLabel: (p.status || 'available').replace('_', ' '),
+                    raw: p
+                  };
+                });
+
+                const leadRows = leads.map((l) => {
+                  const isSurvey = Boolean(l.isSurvey || l.type === 'field_survey');
+                  const isApproved = l.surveyStatus === 'approved' || l.status === 'approved';
+                  const numPrice = parseFloat(l.price) || 0;
+                  const priceLabel = numPrice > 0
+                    ? (formatIndianPriceLabel(numPrice, l.purpose) || `₹${numPrice.toLocaleString('en-IN')}`)
+                    : (l.price || 'Price on Request');
+                  return {
+                    rowKey: `lead-${l.id}`,
+                    kind: isSurvey ? 'survey' : 'lead',
+                    id: l.id,
+                    title: l.title || `${l.size || ''} ${l.category || 'Property'}`.trim(),
+                    category: l.category || 'plot',
+                    purpose: l.purpose || 'sell',
+                    locality: l.locality || 'Gurdaspur',
+                    subArea: [l.subArea, l.exactLocation].filter(Boolean).join(' • '),
+                    areaDisplay: l.size || '—',
+                    sqftDisplay: l.coveredArea ? `${l.coveredArea} ft²` : '—',
+                    dimensions: l.dimensions || (l.frontWidth && l.depth ? `${l.frontWidth} × ${l.depth}` : ''),
+                    roadWidth: l.roadWidth || '',
+                    facing: l.facing || '',
+                    priceDisplay: priceLabel,
+                    isNegotiable: !!l.isNegotiable,
+                    ownerName: l.name || 'Owner',
+                    ownerPhone: l.phone || '',
+                    executiveName: l.surveyorName || '',
+                    dateStr: l.updatedAt || l.createdAt || '',
+                    isPending: !isApproved,
+                    statusLabel: isApproved ? 'Approved & Live' : 'Pending Approval',
+                    raw: l
+                  };
+                });
+
+                const combinedRows = [...propertyRows, ...leadRows]
+                  .filter((row) => {
+                    if (dashboardFilter === 'properties') return row.kind === 'property';
+                    if (dashboardFilter === 'surveys') return row.kind === 'survey';
+                    if (dashboardFilter === 'leads') return row.kind === 'lead';
+                    if (dashboardFilter === 'pending') return row.isPending;
+                    return true;
+                  })
+                  .filter((row) => {
+                    if (!q) return true;
+                    const haystack = [
+                      row.id,
+                      row.title,
+                      row.category,
+                      row.locality,
+                      row.subArea,
+                      row.areaDisplay,
+                      row.roadWidth,
+                      row.facing,
+                      row.priceDisplay,
+                      row.ownerName,
+                      row.ownerPhone,
+                      row.executiveName,
+                      row.statusLabel
+                    ].join(' ').toLowerCase();
+                    return haystack.includes(q);
+                  });
+
+                const totalPending = pendingSurveysCount + pendingLeadsCount;
+
+                return (
+                  <div className="space-y-4">
+                    {/* Top Dashboard Header & Quick Buttons */}
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                      <div>
+                        <h3 className="font-extrabold text-sm sm:text-base text-slate-900 font-['Outfit'] flex items-center gap-2">
+                          <LayoutDashboard className="w-4 h-4 text-indigo-600" />
+                          <span>Master Admin Dashboard — Complete List View</span>
+                        </h3>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Sabhi Live Properties, Field Door Surveys, aur Customer Leads ek hi list me full details ke saath
+                          {lastSyncTime ? ` • Last synced: ${lastSyncTime}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => performCloudSync(true)}
+                          disabled={isSyncingCloud}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCcw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+                          <span>{isSyncingCloud ? 'Syncing...' : 'Sync Cloud'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadAllExcel}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>Download Excel</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenAddPropertyForm}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Property</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 4 Summary Stat Cards */}
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setDashboardFilter('properties')}
+                        className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                          dashboardFilter === 'properties'
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-md'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className={`text-[10px] font-black uppercase tracking-wider ${dashboardFilter === 'properties' ? 'text-slate-300' : 'text-slate-400'}`}>
+                          Live Website Listings
+                        </div>
+                        <div className="text-2xl font-black mt-1">{properties.length}</div>
+                        <div className={`text-[11px] mt-0.5 ${dashboardFilter === 'properties' ? 'text-emerald-300' : 'text-emerald-700 font-semibold'}`}>
+                          {properties.filter(p => p.purpose !== 'rent').length} Sale • {properties.filter(p => p.purpose === 'rent').length} Rent
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDashboardFilter('surveys')}
+                        className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                          dashboardFilter === 'surveys'
+                            ? 'bg-emerald-700 text-white border-emerald-700 shadow-md'
+                            : 'bg-white border-slate-200 hover:border-emerald-300'
+                        }`}
+                      >
+                        <div className={`text-[10px] font-black uppercase tracking-wider ${dashboardFilter === 'surveys' ? 'text-emerald-100' : 'text-slate-400'}`}>
+                          Executive Door Surveys
+                        </div>
+                        <div className="text-2xl font-black mt-1">{surveys.length}</div>
+                        <div className={`text-[11px] mt-0.5 ${dashboardFilter === 'surveys' ? 'text-amber-200' : 'text-slate-600 font-semibold'}`}>
+                          {pendingSurveysCount} Pending • {surveys.length - pendingSurveysCount} Approved
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDashboardFilter('leads')}
+                        className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                          dashboardFilter === 'leads'
+                            ? 'bg-blue-700 text-white border-blue-700 shadow-md'
+                            : 'bg-white border-slate-200 hover:border-blue-300'
+                        }`}
+                      >
+                        <div className={`text-[10px] font-black uppercase tracking-wider ${dashboardFilter === 'leads' ? 'text-blue-100' : 'text-slate-400'}`}>
+                          Website Leads &amp; Submissions
+                        </div>
+                        <div className="text-2xl font-black mt-1">{webLeads.length}</div>
+                        <div className={`text-[11px] mt-0.5 ${dashboardFilter === 'leads' ? 'text-blue-100' : 'text-slate-600 font-semibold'}`}>
+                          {pendingLeadsCount} Pending Approval
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDashboardFilter('pending')}
+                        className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                          dashboardFilter === 'pending'
+                            ? 'bg-amber-600 text-white border-amber-600 shadow-md'
+                            : totalPending > 0
+                            ? 'bg-amber-50 border-amber-300 hover:border-amber-400'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className={`text-[10px] font-black uppercase tracking-wider ${dashboardFilter === 'pending' ? 'text-amber-100' : 'text-amber-800'}`}>
+                          Pending Approvals
+                        </div>
+                        <div className="text-2xl font-black mt-1">{totalPending}</div>
+                        <div className={`text-[11px] mt-0.5 ${dashboardFilter === 'pending' ? 'text-amber-100' : 'text-amber-900 font-semibold'}`}>
+                          {totalPending > 0 ? 'Click to filter pending items' : 'All caught up!'}
+                        </div>
+                      </button>
+                    </div>
+
+                    {/* Search & Quick Filter Pills */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white border border-slate-200 rounded-2xl p-3">
+                      <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={dashboardSearch}
+                          onChange={(e) => setDashboardSearch(e.target.value)}
+                          placeholder="Search by ID, title, locality, owner name, phone, road width, executive..."
+                          className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {[
+                          { id: 'all', label: `All (${propertyRows.length + leadRows.length})` },
+                          { id: 'properties', label: `Live (${propertyRows.length})` },
+                          { id: 'surveys', label: `Surveys (${surveys.length})` },
+                          { id: 'leads', label: `Leads (${webLeads.length})` },
+                          { id: 'pending', label: `Pending (${totalPending})` }
+                        ].map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setDashboardFilter(tab.id)}
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition-all ${
+                              dashboardFilter === tab.id
+                                ? 'bg-indigo-600 text-white shadow-xs'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Unified Master List-Wise Detail Table */}
+                    <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs min-w-[920px]">
+                          <thead className="bg-slate-900 text-slate-100 font-bold uppercase text-[10px] tracking-wider">
+                            <tr>
+                              <th className="p-3"># / Type &amp; ID</th>
+                              <th className="p-3">Property &amp; Specs</th>
+                              <th className="p-3">Location &amp; Dimensions</th>
+                              <th className="p-3">Price</th>
+                              <th className="p-3">Owner &amp; Executive</th>
+                              <th className="p-3">Status</th>
+                              <th className="p-3 text-right">Quick Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {combinedRows.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="p-8 text-center text-slate-400 text-xs">
+                                  No matching records found. Try clearing search or changing filter.
+                                </td>
+                              </tr>
+                            ) : (
+                              combinedRows.map((row, idx) => {
+                                const cleanRowPhone = String(row.ownerPhone || '').replace(/[^0-9]/g, '');
+                                const formattedDate = row.dateStr
+                                  ? new Date(row.dateStr).toLocaleString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      hour: '2-digit',
+                                      minute: '2-digit'
+                                    })
+                                  : '—';
+
+                                return (
+                                  <tr
+                                    key={row.rowKey}
+                                    className={`transition-colors ${
+                                      row.isPending ? 'bg-amber-50/40 hover:bg-amber-50/80' : 'hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    {/* # / Type & ID */}
+                                    <td className="p-3 align-top">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="text-[10px] font-bold text-slate-400">#{idx + 1}</span>
+                                        <span
+                                          className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                            row.kind === 'property'
+                                              ? 'bg-slate-900 text-white'
+                                              : row.kind === 'survey'
+                                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                              : 'bg-blue-100 text-blue-800 border border-blue-200'
+                                          }`}
+                                        >
+                                          {row.kind === 'property' ? 'Live Property' : row.kind === 'survey' ? 'Door Survey' : 'Web Lead'}
+                                        </span>
+                                      </div>
+                                      <div className="font-mono text-[11px] font-bold text-slate-700 mt-1">{row.id}</div>
+                                      <div className="text-[10px] text-slate-400 mt-0.5">{formattedDate}</div>
+                                    </td>
+
+                                    {/* Property Title & Category */}
+                                    <td className="p-3 align-top max-w-[200px]">
+                                      <div className="font-bold text-slate-900 leading-snug">{row.title}</div>
+                                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                                        <span className="text-[10px] uppercase font-bold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                                          {row.category}
+                                        </span>
+                                        <span
+                                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                            row.purpose === 'rent' ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700'
+                                          }`}
+                                        >
+                                          {row.purpose === 'rent' ? 'For Rent' : 'For Sale'}
+                                        </span>
+                                      </div>
+                                    </td>
+
+                                    {/* Location & Dimensions */}
+                                    <td className="p-3 align-top max-w-[230px]">
+                                      <div className="font-bold text-slate-800">{row.locality}</div>
+                                      {row.subArea && (
+                                        <div className="text-[11px] text-slate-500 leading-tight mt-0.5">{row.subArea}</div>
+                                      )}
+                                      <div className="flex flex-wrap gap-1 mt-1 text-[10px]">
+                                        <span className="bg-slate-100 text-slate-800 font-semibold px-1.5 py-0.5 rounded">
+                                          Area: {row.areaDisplay}
+                                        </span>
+                                        {row.sqftDisplay && row.sqftDisplay !== '—' && (
+                                          <span className="bg-slate-100 text-slate-700 font-medium px-1.5 py-0.5 rounded">
+                                            {row.sqftDisplay}
+                                          </span>
+                                        )}
+                                        {row.dimensions && (
+                                          <span className="bg-indigo-50 text-indigo-800 font-medium px-1.5 py-0.5 rounded">
+                                            {row.dimensions}
+                                          </span>
+                                        )}
+                                        {row.roadWidth && (
+                                          <span className="bg-emerald-50 text-emerald-800 font-semibold px-1.5 py-0.5 rounded">
+                                            Road: {row.roadWidth}
+                                          </span>
+                                        )}
+                                        {row.facing && (
+                                          <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                                            Facing: {row.facing}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+
+                                    {/* Price */}
+                                    <td className="p-3 align-top whitespace-nowrap">
+                                      <div className="font-black text-emerald-700 text-sm">{row.priceDisplay}</div>
+                                      {row.isNegotiable && (
+                                        <span className="inline-block text-[9px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded mt-0.5">
+                                          Negotiable
+                                        </span>
+                                      )}
+                                    </td>
+
+                                    {/* Owner & Executive */}
+                                    <td className="p-3 align-top">
+                                      <div className="font-bold text-slate-900">{row.ownerName}</div>
+                                      {row.ownerPhone && (
+                                        <div className="flex items-center gap-1.5 mt-1">
+                                          <a
+                                            href={`tel:${row.ownerPhone}`}
+                                            className="text-[11px] font-semibold text-blue-700 hover:underline flex items-center gap-0.5"
+                                          >
+                                            <Phone className="w-3 h-3" />
+                                            <span>{row.ownerPhone}</span>
+                                          </a>
+                                          {cleanRowPhone.length >= 10 && (
+                                            <a
+                                              href={`https://wa.me/${cleanRowPhone.length === 10 ? '91' + cleanRowPhone : cleanRowPhone}`}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded hover:bg-emerald-200"
+                                            >
+                                              WA
+                                            </a>
+                                          )}
+                                        </div>
+                                      )}
+                                      {row.executiveName && (
+                                        <div className="text-[10px] text-slate-500 mt-1">
+                                          Exec: <strong className="text-slate-700">{row.executiveName}</strong>
+                                        </div>
+                                      )}
+                                    </td>
+
+                                    {/* Status */}
+                                    <td className="p-3 align-top whitespace-nowrap">
+                                      {row.kind === 'property' ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleStatus(row.id)}
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase cursor-pointer ${
+                                            row.raw.status === 'available'
+                                              ? 'bg-emerald-100 text-emerald-800'
+                                              : row.raw.status === 'token_paid'
+                                              ? 'bg-amber-100 text-amber-800'
+                                              : 'bg-red-100 text-red-800'
+                                          }`}
+                                          title="Click to toggle status"
+                                        >
+                                          {row.statusLabel}
+                                        </button>
+                                      ) : (
+                                        <span
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                            row.isPending
+                                              ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                              : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                          }`}
+                                        >
+                                          {row.isPending ? 'Pending Approval' : 'Approved'}
+                                        </span>
+                                      )}
+                                    </td>
+
+                                    {/* Quick Actions */}
+                                    <td className="p-3 align-top text-right">
+                                      <div className="flex flex-wrap items-center justify-end gap-1">
+                                        {row.kind === 'property' ? (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleEditClick(row.raw)}
+                                              className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold cursor-pointer"
+                                            >
+                                              Edit
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteProperty(row.id)}
+                                              className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 cursor-pointer"
+                                              title="Delete Property"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <>
+                                            {row.isPending && (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    row.kind === 'survey'
+                                                      ? handleApproveSurveyLead(row.raw)
+                                                      : handleApproveCustomerSubmission(row.raw)
+                                                  }
+                                                  className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
+                                                  title="Approve & Publish Live"
+                                                >
+                                                  Approve
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    row.kind === 'survey'
+                                                      ? handleConvertSurveyToForm(row.raw)
+                                                      : handleConvertLeadToProperty(row.raw)
+                                                  }
+                                                  className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                                                  title="Customize & Publish"
+                                                >
+                                                  Customize
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleMarkLeadApprovedOnly(row.raw)}
+                                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 border border-slate-200 text-[10px] font-bold cursor-pointer"
+                                                  title="Mark Approved without creating duplicate property"
+                                                >
+                                                  Mark OK
+                                                </button>
+                                              </>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() => setActiveTab(row.kind === 'survey' ? 'surveys' : 'leads')}
+                                              className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+                                            >
+                                              Full Card
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteLead(row.id)}
+                                              className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 cursor-pointer"
+                                              title="Delete Entry"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* TAB 1: PROPERTIES */}
               {activeTab === 'properties' && (
                 <div>
@@ -1245,36 +1827,13 @@ export default function AdminModal({
                       </button>
 
                       <button
-                        onClick={() => {
-                        setEditingPropertyId(null);
-                        setPublishingLeadId(null);
-                        setPropForm({
-                          title: '',
-                          category: 'plot',
-                          purpose: 'buy',
-                          price: '',
-                          pricePerUnit: '',
-                          size: '',
-                          unit: 'Marla',
-                          sqft: '',
-                          location: 'Tibri Road',
-                          cityArea: '',
-                          description: '',
-                          amenities: '30 Ft Road, Immediate Registry, Clear Mutation',
-                          imageUrl: '/images/properties/gurdaspur_plotted_colony.jpg',
-                          images: [],
-                          videoUrl: '',
-                          badge: 'Hot Deal',
-                          verified: true,
-                          facing: 'East'
-                        });
-                        setShowPropertyForm(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-sm"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Add New Property
-                    </button>
+                        type="button"
+                        onClick={handleOpenAddPropertyForm}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        Add New Property
+                      </button>
                     </div>
                   </div>
 

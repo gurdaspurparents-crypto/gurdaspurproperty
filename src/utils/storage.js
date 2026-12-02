@@ -941,3 +941,39 @@ export const clearCustomerUser = () => {
     console.error(e);
   }
 };
+
+const ADMIN_SESSION_KEY = "gp_admin_session_v1";
+
+export const getAdminSession = () => {
+  try {
+    const raw = localStorage.getItem(ADMIN_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.authenticated && (parsed.role === 'admin' || parsed.role === 'surveyor')) {
+      return parsed;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+};
+
+export const setAdminSession = (role) => {
+  try {
+    localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify({
+      authenticated: true,
+      role,
+      loggedInAt: new Date().toISOString()
+    }));
+  } catch (e) {
+    console.error("Error saving admin session", e);
+  }
+};
+
+export const clearAdminSession = () => {
+  try {
+    localStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch (e) {
+    console.error("Error clearing admin session", e);
+  }
+};

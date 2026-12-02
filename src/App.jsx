@@ -81,12 +81,15 @@ export default function App() {
 
     const checkHash = () => {
       const hash = (window.location.hash || '').toLowerCase();
-      const pathname = (window.location.pathname || '').toLowerCase();
+      const pathname = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '') || '/';
 
       if (
         hash === '#survey' || 
         hash === '#staff' || 
-        hash === '#admin'
+        hash === '#admin' ||
+        pathname === '/admin' ||
+        pathname === '/survey' ||
+        pathname === '/staff'
       ) {
         setIsAdminOpen(true);
       } else if (
@@ -109,7 +112,11 @@ export default function App() {
     };
     checkHash();
     window.addEventListener('hashchange', checkHash);
-    return () => window.removeEventListener('hashchange', checkHash);
+    window.addEventListener('popstate', checkHash);
+    return () => {
+      window.removeEventListener('hashchange', checkHash);
+      window.removeEventListener('popstate', checkHash);
+    };
   }, []);
 
   // Filter Logic
@@ -208,6 +215,14 @@ export default function App() {
 
   const cleanPhone = settings.whatsappNumber.replace(/[^0-9]/g, '');
 
+  const handleOpenAdmin = () => {
+    setIsAdminOpen(true);
+    const curPath = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '');
+    if (curPath !== '/admin' && curPath !== '/survey' && curPath !== '/staff') {
+      window.history.replaceState(null, '', '/admin');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
       
@@ -217,7 +232,7 @@ export default function App() {
         onOpenPostProperty={handleOpenPostProperty}
         onOpenCalculator={() => setIsCalculatorOpen(true)}
         onOpenStampDuty={() => setIsStampDutyOpen(true)}
-        onOpenAdmin={() => setIsAdminOpen(true)}
+        onOpenAdmin={handleOpenAdmin}
         activeFilter={selectedCategory}
         setActiveFilter={setSelectedCategory}
         selectedLocality={selectedLocality}
@@ -399,7 +414,7 @@ export default function App() {
       {/* Footer */}
       <Footer
         settings={settings}
-        onOpenAdmin={() => setIsAdminOpen(true)}
+        onOpenAdmin={handleOpenAdmin}
         onOpenCalculator={() => setIsCalculatorOpen(true)}
         onOpenStampDuty={() => setIsStampDutyOpen(true)}
         onOpenPostProperty={handleOpenPostProperty}
@@ -467,7 +482,7 @@ export default function App() {
           onSuccess={handleCustomerLoginSuccess}
           onSwitchToEmployeeLogin={() => {
             setIsCustomerAuthOpen(false);
-            setIsAdminOpen(true);
+            handleOpenAdmin();
           }}
           intentMessage="Enter your 10-digit mobile number to post your property on Gurdaspur Property."
           settings={settings}
@@ -503,7 +518,14 @@ export default function App() {
       {isAdminOpen && (
         <AdminModal
           isOpen={isAdminOpen}
-          onClose={() => setIsAdminOpen(false)}
+          onClose={() => {
+            setIsAdminOpen(false);
+            const curPath = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '');
+            const curHash = (window.location.hash || '').toLowerCase();
+            if (curPath === '/admin' || curPath === '/survey' || curPath === '/staff' || curHash === '#admin' || curHash === '#survey' || curHash === '#staff') {
+              window.history.replaceState(null, '', '/');
+            }
+          }}
           properties={properties}
           setProperties={setProperties}
           settings={settings}
