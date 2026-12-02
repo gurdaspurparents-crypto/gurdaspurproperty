@@ -301,9 +301,12 @@ export const getProperties = () => {
   }
 };
 
-export const saveProperties = (properties) => {
+export const saveProperties = (properties, skipCloudPush = false) => {
   try {
     safeSetLocalStorage(PROPERTIES_KEY, JSON.stringify(properties));
+    if (skipCloudPush) {
+      return Promise.resolve({ success: true });
+    }
     // Asynchronously sync custom properties to cloud and return promise
     return pushCloudData(null, properties);
   } catch (e) {
@@ -372,6 +375,57 @@ export const getLeads = () => {
     return [];
   }
 };
+
+export function reconcileApprovedLeads(leadsList, propertiesList) {
+  if (!Array.isArray(leadsList) || !Array.isArray(propertiesList)) {
+    return { leads: leadsList || [], changed: false };
+  }
+  const initialIds = new Set(initialProperties.map(ip => ip.id));
+  const customProps = propertiesList.filter(p => p && p.id && !initialIds.has(p.id));
+  if (customProps.length === 0) {
+    return { leads: leadsList, changed: false };
+  }
+
+  let changed = false;
+  const nowIso = new Date().toISOString();
+  const nextLeads = leadsList.map((lead) => {
+    if (!lead || lead.surveyStatus === 'approved' || lead.status === 'approved') {
+      return lead;
+    }
+    const leadPrice = Number(lead.price) || 0;
+    const leadLoc = (lead.locality || '').trim().toLowerCase();
+    const leadCat = (lead.category || '').trim().toLowerCase();
+    const leadCreatedMs = new Date(lead.createdAt || 0).getTime();
+
+    const matchedProp = customProps.find((p) => {
+      if (p.sourceLeadId && p.sourceLeadId === lead.id) return true;
+      if (leadPrice <= 0 || Number(p.price) !== leadPrice) return false;
+      if (!leadLoc || (p.location || '').trim().toLowerCase() !== leadLoc) return false;
+      if (leadCat && (p.category || '').trim().toLowerCase() !== leadCat) return false;
+      if (lead.frontWidth && p.frontWidth && p.frontWidth !== lead.frontWidth) return false;
+      if (lead.depth && p.depth && p.depth !== lead.depth) return false;
+      const propTimeMs = new Date(p.updatedAt || p.dateAdded || 0).getTime();
+      return propTimeMs >= leadCreatedMs - 86400000;
+    });
+
+    if (matchedProp) {
+      changed = true;
+      return {
+        ...lead,
+        surveyStatus: 'approved',
+        status: 'approved',
+        publishedPropertyId: matchedProp.id,
+        updatedAt: nowIso
+      };
+    }
+    return lead;
+  });
+
+  if (changed) {
+    safeSetLocalStorage(LEADS_KEY, JSON.stringify(nextLeads));
+  }
+  return { leads: nextLeads, changed };
+}
 
 // Push leads & custom properties to cloud storage bin for cross-device sync
 export async function pushCloudData(leadsToPush, propertiesToPush) {
@@ -671,7 +725,9 @@ export async function syncCloudData() {
     const currentProps = [...mergedCustomProps, ...defaultProps];
     safeSetLocalStorage(PROPERTIES_KEY, JSON.stringify(currentProps));
 
-    // Push if local had leads/properties missing from cloud or local custom property photos not yet in cloud
+    const { leads: reconciledLeads, changed: hasReconciledLeads } = reconcileApprovedLeads(mergedLeads, currentProps);
+
+    // Push if local had leads/properties missing from cloud or reconciled pending leads
     const hasUnsyncedLocalLeads = localLeads.some(l => l && l.id && !cloudLeadIds.has(l.id));
     const hasUnsyncedLocalProps = localProps.some(p => {
       if (!p || !p.id || initialIds.has(p.id)) return false;
@@ -681,11 +737,11 @@ export async function syncCloudData() {
       const cloudMissingPhoto = (!Array.isArray(cp.images) || cp.images.length === 0) && !(typeof cp.imageUrl === 'string' && cp.imageUrl.startsWith('data:image/'));
       return localHasPhoto && cloudMissingPhoto;
     });
-    if (hasUnsyncedLocalLeads || hasUnsyncedLocalProps) {
-      pushCloudData(mergedLeads, currentProps);
+    if (hasUnsyncedLocalLeads || hasUnsyncedLocalProps || hasReconciledLeads) {
+      pushCloudData(reconciledLeads, currentProps);
     }
 
-    return { leads: mergedLeads, properties: currentProps, syncOk: true };
+    return { leads: reconciledLeads, properties: currentProps, syncOk: true };
   } catch (err) {
     console.warn("Cloud sync failed or offline:", err);
     return { leads: getLeads(), properties: getProperties(), syncOk: false };
@@ -819,7 +875,7 @@ export const saveLeads = (leads) => {
   }
 };
 
-export const updateLead = (leadId, updatedFields) => {
+export const updateLead = (leadId, updatedFields, skipCloudPush = false) => {
   try {
     const nowIso = new Date().toISOString();
     const leads = getLeads().map((l) => {
@@ -829,7 +885,9 @@ export const updateLead = (leadId, updatedFields) => {
       return l;
     });
     safeSetLocalStorage(LEADS_KEY, JSON.stringify(leads));
-    pushCloudData(leads);
+    if (!skipCloudPush) {
+      pushCloudData(leads);
+    }
     return leads;
   } catch (e) {
     console.error("Error updating lead", e);

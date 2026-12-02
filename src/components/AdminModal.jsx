@@ -54,6 +54,7 @@ import {
   resetToDefault,
   syncCloudData,
   pushCloudData,
+  reconcileApprovedLeads,
   compressImageFileForWeb,
   formatPropertyAreaInfo,
   computeSqftFromArea,
@@ -223,8 +224,12 @@ export default function AdminModal({
 
   useEffect(() => {
     if (isOpen) {
-      setLeads(getLeads());
+      const { leads: reconciled, changed } = reconcileApprovedLeads(getLeads(), properties);
+      setLeads(reconciled);
       setSettingsForm({ ...settings });
+      if (changed) {
+        pushCloudData(reconciled, properties);
+      }
       performCloudSync(false);
 
       // Auto-poll cloud every 10 seconds while admin panel is open
@@ -240,7 +245,7 @@ export default function AdminModal({
 
   const surveys = leads.filter(l => l.isSurvey || l.type === 'field_survey');
   const webLeads = leads.filter(l => !l.isSurvey && l.type !== 'field_survey');
-  const pendingSurveysCount = surveys.filter(s => s.surveyStatus !== 'approved').length;
+  const pendingSurveysCount = surveys.filter(s => s.surveyStatus !== 'approved' && s.status !== 'approved').length;
   const pendingLeadsCount = webLeads.filter(l => l.surveyStatus !== 'approved' && l.status !== 'approved').length;
 
   const handleLogin = (e) => {
@@ -519,16 +524,17 @@ export default function AdminModal({
       verified: true,
       facing: survey.facing || 'East',
       status: 'available',
+      sourceLeadId: survey.id,
       dateAdded: new Date().toISOString().split('T')[0],
       updatedAt: new Date().toISOString()
     };
 
-    const updatedLeads = updateLead(survey.id, { surveyStatus: 'approved', status: 'approved' });
+    const updatedLeads = updateLead(survey.id, { surveyStatus: 'approved', status: 'approved', publishedPropertyId: newId }, true);
     setLeads(updatedLeads);
 
     const updatedProps = [newProp, ...properties];
     setProperties(updatedProps);
-    await saveProperties(updatedProps);
+    await saveProperties(updatedProps, true);
     await pushCloudData(updatedLeads, updatedProps);
 
     alert(`✅ Survey Approved & Published Successfully!\n\nListing ID: ${newId}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`);
@@ -604,19 +610,31 @@ export default function AdminModal({
       verified: true,
       facing: lead.facing || 'East',
       status: 'available',
+      sourceLeadId: lead.id,
       dateAdded: new Date().toISOString().split('T')[0],
       updatedAt: new Date().toISOString()
     };
 
-    const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved' });
+    const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved', publishedPropertyId: newId }, true);
     setLeads(updatedLeads);
 
     const updatedProps = [newProp, ...properties];
     setProperties(updatedProps);
-    await saveProperties(updatedProps);
+    await saveProperties(updatedProps, true);
     await pushCloudData(updatedLeads, updatedProps);
 
     alert(`✅ Customer Property Approved & Published!\n\nListing ID: ${newId}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`);
+  };
+
+  const handleMarkLeadApprovedOnly = async (lead) => {
+    const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved' }, true);
+    setLeads(updatedLeads);
+    const syncRes = await pushCloudData(updatedLeads, properties);
+    if (syncRes?.success) {
+      alert(`✅ Marked "${lead.title || lead.size || lead.id}" as Approved & Live!`);
+    } else {
+      alert("⚠️ Marked approved locally; click 'Sync Cloud Surveys' when online.");
+    }
   };
 
   const handleConvertSurveyToForm = (survey) => {
@@ -760,6 +778,7 @@ export default function AdminModal({
         images: resolvedImages.length > 0 ? resolvedImages : [finalImageUrl],
         videoUrl: propForm.videoUrl || '',
         status: 'available',
+        ...(publishingLeadId ? { sourceLeadId: publishingLeadId } : {}),
         dateAdded: nowIso.split('T')[0],
         updatedAt: nowIso
       };
@@ -769,13 +788,13 @@ export default function AdminModal({
     let currentLeadsList = leads;
     const wasPublishingLead = Boolean(publishingLeadId);
     if (publishingLeadId) {
-      currentLeadsList = updateLead(publishingLeadId, { surveyStatus: 'approved', status: 'approved' });
+      currentLeadsList = updateLead(publishingLeadId, { surveyStatus: 'approved', status: 'approved' }, true);
       setLeads(currentLeadsList);
       setPublishingLeadId(null);
     }
 
     setProperties(updated);
-    let syncRes = await saveProperties(updated);
+    let syncRes = await saveProperties(updated, wasPublishingLead);
     if (wasPublishingLead) {
       syncRes = await pushCloudData(currentLeadsList, updated);
     }
@@ -1875,13 +1894,14 @@ export default function AdminModal({
                     <div className="space-y-4">
                       {surveys
                         .filter(s => {
-                          if (surveyFilter === 'pending') return s.surveyStatus !== 'approved';
-                          if (surveyFilter === 'approved') return s.surveyStatus === 'approved';
+                          const approved = s.surveyStatus === 'approved' || s.status === 'approved';
+                          if (surveyFilter === 'pending') return !approved;
+                          if (surveyFilter === 'approved') return approved;
                           return true;
                         })
                         .map(survey => {
                           const cleanPhone = survey.phone?.replace(/[^0-9]/g, '');
-                          const isApproved = survey.surveyStatus === 'approved';
+                          const isApproved = survey.surveyStatus === 'approved' || survey.status === 'approved';
 
                           return (
                             <div 
@@ -2262,6 +2282,16 @@ export default function AdminModal({
                                       >
                                         <Edit3 className="w-3.5 h-3.5" />
                                         <span>Customize & Publish</span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMarkLeadApprovedOnly(survey)}
+                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200 font-bold text-xs cursor-pointer"
+                                        title="Already posted? Mark approved without creating duplicate property"
+                                      >
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        <span>Mark Approved</span>
                                       </button>
                                     </>
                                   )}
@@ -2889,6 +2919,18 @@ export default function AdminModal({
                                   <Plus className="w-3.5 h-3.5" />
                                   <span>Review in Form</span>
                                 </button>
+
+                                {!isApproved && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMarkLeadApprovedOnly(lead)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200 font-bold text-xs transition-colors cursor-pointer"
+                                    title="Already posted? Mark approved without creating duplicate property"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Mark Approved</span>
+                                  </button>
+                                )}
 
                                 <button
                                   type="button"
