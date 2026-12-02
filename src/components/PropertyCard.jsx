@@ -100,10 +100,6 @@ export default function PropertyCard({
     `Hello Gurdaspur Property! I am interested in:\n\n*${property.title}*\n• Property ID: ${property.id}\n• Location: ${property.location} (${property.cityArea})\n• Size: ${property.size} ${property.unit}\n• Price: ${property.pricePerUnit || formatPrice(property.price, property.purpose)}\n\nPlease share the exact Google Maps location, registry verification papers & site visit timing.`
   );
 
-  const whatsappFardMessage = encodeURIComponent(
-    `Hello Gurdaspur Property! I want the Jamabandi Fard & Video Walkthrough for:\n\n*${property.title}*\n• Property ID: ${property.id}\n• Location: ${property.location}\n• Price: ${property.pricePerUnit || formatPrice(property.price, property.purpose)}\n\nPlease share the Tehsil mutation papers & video.`
-  );
-
   return (
     <div className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xs hover:shadow-2xl transition-all duration-300 flex flex-col group hover:-translate-y-1.5 relative">
       
@@ -335,17 +331,6 @@ export default function PropertyCard({
               </div>
             </div>
           )}
-
-          {/* 1-Click WhatsApp Video & Fard Request Button */}
-          <a
-            href={`https://wa.me/${cleanPhone}?text=${whatsappFardMessage}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full mb-3 py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-200/80 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-          >
-            <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Request Jamabandi Fard & Video</span>
-          </a>
         </div>
 
         {/* Action Controls */}

@@ -217,10 +217,6 @@ export default function PropertyDetailModal({
     `Hello! I am interested in ${property.title} (ID: ${property.id}) located at ${property.cityArea || property.location}.\nPrice: ${property.pricePerUnit || formatPrice(property.price, property.purpose)}.\nPlease arrange a site visit and share details.`
   );
 
-  const whatsappFardMessage = encodeURIComponent(
-    `Hello! I want the Jamabandi Fard & Video Walkthrough for:\n\n*${property.title}*\n• ID: ${property.id}\n• Location: ${property.location} (${property.cityArea})\n• Price: ${property.pricePerUnit || formatPrice(property.price, property.purpose)}\n\nPlease share the revenue mutation papers & video.`
-  );
-
   const isResidential = property.category === 'kothi' || property.category === 'room' || property.category === 'rent' || Boolean(property.bedrooms);
   const isPlotOrLand = property.category === 'plot' || property.category === 'land';
   const isCommercial = property.category === 'commercial';
@@ -969,17 +965,6 @@ export default function PropertyDetailModal({
                   >
                     <MessageCircle className="w-5 h-5 fill-white text-[#25D366]" />
                     <span>Chat on WhatsApp Directly for {property.id}</span>
-                  </a>
-
-                  {/* WhatsApp Video & Fard Request Button */}
-                  <a
-                    href={`https://wa.me/${cleanPhone}?text=${whatsappFardMessage}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40 font-bold text-xs transition-colors cursor-pointer"
-                  >
-                    <FileCheck2 className="w-4 h-4 text-emerald-400" />
-                    <span>Request Jamabandi Fard &amp; Video Walkthrough</span>
                   </a>
 
                   <a
