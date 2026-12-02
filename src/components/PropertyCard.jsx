@@ -15,7 +15,7 @@ import {
   Calculator,
   FileText
 } from 'lucide-react';
-import { formatPropertyArea } from '../utils/storage';
+import { formatPropertyAreaInfo } from '../utils/storage';
 
 export default function PropertyCard({ 
   property, 
@@ -256,28 +256,33 @@ export default function PropertyCard({
           </p>
 
           {/* Specs Matrix */}
-          <div className="grid grid-cols-3 gap-2 py-3 px-3 bg-slate-50 rounded-2xl border border-slate-100 text-center mb-4">
-            <div>
-              <div className="text-[10px] uppercase font-bold text-slate-400">Total Area</div>
-              <div className="text-xs font-black text-slate-900 mt-0.5">
-                {formatPropertyArea(property.size, property.unit, property.dimensions)}
-              </div>
-            </div>
+          {(() => {
+            const areaInfo = formatPropertyAreaInfo(property);
+            return (
+              <div className="grid grid-cols-3 gap-2 py-3 px-3 bg-slate-50 rounded-2xl border border-slate-100 text-center mb-4">
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-slate-400">Total Area</div>
+                  <div className="text-xs font-black text-slate-900 mt-0.5">
+                    {areaInfo.areaText}
+                  </div>
+                </div>
 
-            <div>
-              <div className="text-[10px] uppercase font-bold text-slate-400">Sq. Feet</div>
-              <div className="text-xs font-bold text-slate-700 mt-0.5">
-                {property.sqft ? `${property.sqft.toLocaleString()} ft²` : '—'}
-              </div>
-            </div>
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-slate-400">Sq. Feet</div>
+                  <div className="text-xs font-bold text-slate-700 mt-0.5">
+                    {areaInfo.sqftText}
+                  </div>
+                </div>
 
-            <div>
-              <div className="text-[10px] uppercase font-bold text-slate-400">Facing</div>
-              <div className="text-xs font-bold text-slate-700 mt-0.5 truncate px-1">
-                {property.facing || 'East'}
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-slate-400">Facing</div>
+                  <div className="text-xs font-bold text-slate-700 mt-0.5 truncate px-1">
+                    {property.facing || 'East'}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Dimensions / Road Width Pill */}
           {(property.dimensions || property.roadWidth) && (

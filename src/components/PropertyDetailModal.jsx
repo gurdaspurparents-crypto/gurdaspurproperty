@@ -40,7 +40,7 @@ import {
   ChevronRight,
   ZoomIn
 } from 'lucide-react';
-import { addLead, formatPropertyArea } from '../utils/storage';
+import { addLead, formatPropertyAreaInfo } from '../utils/storage';
 import { sendCustomerInquiryNotification } from '../utils/notificationService';
 
 export default function PropertyDetailModal({ 
@@ -438,16 +438,24 @@ export default function PropertyDetailModal({
           </div>
 
           {/* Quick Punjab Specs Matrix */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-6">
-            <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-              <div className="text-xs text-slate-400 font-bold uppercase">Land / Plot Size</div>
-              <div className="text-base font-black text-slate-800 mt-0.5">
-                {formatPropertyArea(property.size, property.unit || 'Marla', property.dimensions)}
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {property.sqft ? `${Number(property.sqft).toLocaleString()} Sq.Ft` : 'Standard area'}
-              </div>
-            </div>
+          {(() => {
+            const areaInfo = formatPropertyAreaInfo(property);
+            const sizeHeading = property.category === 'commercial'
+              ? 'Shop / Commercial Area'
+              : property.category === 'plot' || property.category === 'land'
+              ? 'Land / Plot Size'
+              : 'Property Size';
+            return (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-6">
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
+                  <div className="text-xs text-slate-400 font-bold uppercase">{sizeHeading}</div>
+                  <div className="text-base font-black text-slate-800 mt-0.5">
+                    {areaInfo.areaText}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {areaInfo.sqftValue > 0 ? `${areaInfo.sqftValue.toLocaleString('en-IN')} Sq.Ft` : 'Standard area'}
+                  </div>
+                </div>
 
             <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
               <div className="text-xs text-slate-400 font-bold uppercase">Facing Direction</div>
@@ -473,6 +481,8 @@ export default function PropertyDetailModal({
               <div className="text-[11px] text-slate-500">Wide Vehicle Access</div>
             </div>
           </div>
+            );
+          })()}
 
           {/* COMPREHENSIVE PROPERTY SPECIFICATIONS */}
           <div className="mb-8 p-5 bg-gradient-to-br from-slate-50 to-blue-50/40 rounded-2xl border border-slate-200/80 space-y-4">

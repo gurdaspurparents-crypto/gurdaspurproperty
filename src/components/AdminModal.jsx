@@ -54,7 +54,10 @@ import {
   resetToDefault,
   syncCloudData,
   pushCloudData,
-  compressImageFileForWeb
+  compressImageFileForWeb,
+  formatPropertyAreaInfo,
+  computeSqftFromArea,
+  formatIndianPriceLabel
 } from '../utils/storage';
 import { exportAllDataToExcel } from '../utils/excelExport';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
@@ -278,15 +281,27 @@ export default function AdminModal({
 
   const handleEditClick = (prop) => {
     setEditingPropertyId(prop.id);
+    const areaInfo = formatPropertyAreaInfo(prop);
+    const isNonRoom = ['plot', 'commercial', 'kothi', 'land'].includes((prop.category || '').toLowerCase()) ||
+      /shop|plot|kothi|sco/i.test(prop.title || '');
+    const hasStaleRoom = /room\s*set/i.test(String(prop.size || '')) || /room\s*set/i.test(String(prop.unit || ''));
+    const cleanUnit = (isNonRoom && (!prop.unit || hasStaleRoom))
+      ? (prop.category === 'commercial' || /shop|sco/i.test(prop.title || '') ? 'Sq. Ft.' : prop.category === 'land' ? 'Kanal' : 'Marla')
+      : (prop.unit || 'Marla');
+    const cleanSize = (isNonRoom && hasStaleRoom)
+      ? (areaInfo.sqftValue > 0 ? String(areaInfo.sqftValue) : '')
+      : (prop.size || '');
+    const cleanLocation = (!prop.location || prop.location === 'All Localities') ? 'Tibri Road' : prop.location;
+
     setPropForm({
       title: prop.title,
       category: prop.category,
       purpose: prop.purpose,
       price: prop.price,
-      pricePerUnit: prop.pricePerUnit || '',
-      size: prop.size,
-      unit: prop.unit,
-      sqft: prop.sqft || '',
+      pricePerUnit: prop.pricePerUnit || formatIndianPriceLabel(prop.price, prop.purpose),
+      size: cleanSize,
+      unit: cleanUnit,
+      sqft: areaInfo.sqftValue || prop.sqft || '',
       frontWidth: prop.frontWidth || '',
       depth: prop.depth || '',
       dimensions: prop.dimensions || '',
@@ -313,7 +328,7 @@ export default function AdminModal({
       isCorner: !!prop.isCorner,
       documents: prop.documents || null,
       nearbyFacilities: prop.nearbyFacilities || [],
-      location: prop.location,
+      location: cleanLocation,
       cityArea: prop.cityArea,
       description: prop.description,
       amenities: prop.amenities?.join(', ') || '',
@@ -686,9 +701,14 @@ export default function AdminModal({
     e.preventDefault();
     const amenitiesArray = propForm.amenities.split(',').map(a => a.trim()).filter(Boolean);
     const numericPrice = parseFloat(propForm.price) || 0;
+    const isNonRoom = ['plot', 'commercial', 'kothi', 'land'].includes((propForm.category || '').toLowerCase());
+    const finalUnit = (isNonRoom && (!propForm.unit || /room\s*set/i.test(propForm.unit)))
+      ? (propForm.category === 'commercial' ? 'Sq. Ft.' : propForm.category === 'land' ? 'Kanal' : 'Marla')
+      : (propForm.unit || 'Marla');
     const parsedSizeNum = parseFloat(propForm.size);
-    const finalSize = !isNaN(parsedSizeNum) && parsedSizeNum > 0 ? parsedSizeNum : (propForm.size || '10 Marla');
-    const numericSqft = parseFloat(propForm.sqft) || (propForm.unit === 'Marla' ? (parsedSizeNum || 10) * 225 : (parsedSizeNum || 1) * 5445);
+    const finalSize = !isNaN(parsedSizeNum) && parsedSizeNum > 0 ? parsedSizeNum : (propForm.size || (finalUnit === 'Sq. Ft.' ? '250' : '10'));
+    const numericSqft = parseFloat(propForm.sqft) || computeSqftFromArea(finalSize, finalUnit, propForm.frontWidth, propForm.depth) || 0;
+    const syncedPriceLabel = formatIndianPriceLabel(numericPrice, propForm.purpose) || propForm.pricePerUnit || '';
     let resolvedImages = (propForm.images && propForm.images.length > 0 ? propForm.images : [propForm.imageUrl])
       .filter(Boolean);
 
@@ -706,7 +726,9 @@ export default function AdminModal({
             ...p,
             ...propForm,
             price: numericPrice,
+            pricePerUnit: syncedPriceLabel,
             size: finalSize,
+            unit: finalUnit,
             sqft: numericSqft,
             amenities: amenitiesArray,
             imageUrl: finalImageUrl,
@@ -723,7 +745,9 @@ export default function AdminModal({
         id: newId,
         ...propForm,
         price: numericPrice,
+        pricePerUnit: syncedPriceLabel,
         size: finalSize,
+        unit: finalUnit,
         sqft: numericSqft,
         amenities: amenitiesArray,
         imageUrl: finalImageUrl,
@@ -1265,14 +1289,32 @@ export default function AdminModal({
                             <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Category</label>
                             <select
                               value={propForm.category}
-                              onChange={(e) => setPropForm({ ...propForm, category: e.target.value })}
+                              onChange={(e) => {
+                                const nextCat = e.target.value;
+                                const nextUnit = nextCat === 'commercial'
+                                  ? 'Sq. Ft.'
+                                  : nextCat === 'land'
+                                  ? 'Kanal'
+                                  : nextCat === 'rent'
+                                  ? 'Room Set'
+                                  : 'Marla';
+                                const nextPurpose = nextCat === 'rent' ? 'rent' : propForm.purpose;
+                                const nextSqft = computeSqftFromArea(propForm.size, nextUnit, propForm.frontWidth, propForm.depth);
+                                setPropForm({
+                                  ...propForm,
+                                  category: nextCat,
+                                  purpose: nextPurpose,
+                                  unit: nextUnit,
+                                  sqft: nextSqft || propForm.sqft
+                                });
+                              }}
                               className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
                             >
                               <option value="plot">Plot</option>
                               <option value="kothi">Kothi / House</option>
-                              <option value="commercial">Commercial / SCO</option>
+                              <option value="commercial">Shop / Commercial SCO</option>
                               <option value="land">Agricultural Land</option>
-                              <option value="rent">Rental Property</option>
+                              <option value="rent">Room Set / Rental</option>
                             </select>
                           </div>
 
@@ -1289,43 +1331,69 @@ export default function AdminModal({
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Numeric Price (₹)</label>
+                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                              Price (₹) {propForm.price ? <span className="text-emerald-700 normal-case font-extrabold">= {formatIndianPriceLabel(propForm.price, propForm.purpose)}</span> : ''}
+                            </label>
                             <input
                               type="number"
                               required
-                              placeholder="e.g. 3500000"
+                              placeholder={propForm.purpose === 'rent' ? 'e.g. 20000' : 'e.g. 800000'}
                               value={propForm.price}
                               onChange={(e) => setPropForm({ ...propForm, price: e.target.value })}
-                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
+                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-800"
                             />
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                           <div>
-                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Size (Value)</label>
+                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Area Size</label>
                             <input
-                              type="number"
+                              type="text"
                               required
-                              placeholder="e.g. 10"
+                              placeholder={propForm.unit === 'Sq. Ft.' ? 'e.g. 250' : 'e.g. 10'}
                               value={propForm.size}
-                              onChange={(e) => setPropForm({ ...propForm, size: e.target.value })}
-                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const nextSqft = computeSqftFromArea(val, propForm.unit, propForm.frontWidth, propForm.depth);
+                                setPropForm({ ...propForm, size: val, sqft: nextSqft || propForm.sqft });
+                              }}
+                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-800"
                             />
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Unit</label>
+                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Area Unit</label>
                             <select
                               value={propForm.unit}
-                              onChange={(e) => setPropForm({ ...propForm, unit: e.target.value })}
-                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
+                              onChange={(e) => {
+                                const nextUnit = e.target.value;
+                                const nextSqft = computeSqftFromArea(propForm.size, nextUnit, propForm.frontWidth, propForm.depth);
+                                setPropForm({ ...propForm, unit: nextUnit, sqft: nextSqft || propForm.sqft });
+                              }}
+                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-800"
                             >
                               <option value="Marla">Marla</option>
                               <option value="Kanal">Kanal</option>
-                              <option value="Gaj">Gaj</option>
+                              <option value="Gaj">Gaj (Sq. Yard)</option>
+                              <option value="Sq. Ft.">Sq. Ft.</option>
                               <option value="Acre">Acre</option>
+                              {(propForm.category === 'rent' || propForm.category === 'room') && (
+                                <option value="Room Set">Room Set</option>
+                              )}
+                              <option value="BHK">BHK</option>
                             </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Total Sq. Ft.</label>
+                            <input
+                              type="number"
+                              placeholder="Auto"
+                              value={propForm.sqft}
+                              onChange={(e) => setPropForm({ ...propForm, sqft: e.target.value })}
+                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
+                            />
                           </div>
 
                           <div>
@@ -1336,6 +1404,7 @@ export default function AdminModal({
                               className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
                             >
                               <option value="Hot Deal">Hot Deal</option>
+                              <option value="Field Verified">Field Verified</option>
                               <option value="Luxury">Luxury</option>
                               <option value="High ROI">High ROI</option>
                               <option value="Price Dropped">Price Dropped</option>

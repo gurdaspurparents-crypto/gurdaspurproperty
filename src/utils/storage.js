@@ -16,6 +16,96 @@ export function formatPropertyArea(size, unit, dimensions = '') {
   return `${s} ${unit || ''}`.trim();
 }
 
+function parseDimProduct(dimensions, frontWidth, depth) {
+  if (frontWidth && depth) {
+    const f = parseFloat(String(frontWidth).replace(/[^0-9.]/g, ''));
+    const d = parseFloat(String(depth).replace(/[^0-9.]/g, ''));
+    if (f > 0 && d > 0) return Math.round(f * d);
+  }
+  if (dimensions) {
+    const nums = String(dimensions).match(/(\d+(?:\.\d+)?)\D*[x×*]\D*(\d+(?:\.\d+)?)/i);
+    if (nums && parseFloat(nums[1]) > 0 && parseFloat(nums[2]) > 0) {
+      return Math.round(parseFloat(nums[1]) * parseFloat(nums[2]));
+    }
+  }
+  return 0;
+}
+
+export function formatPropertyAreaInfo(property) {
+  if (!property) return { areaText: 'Standard Unit', sqftText: '—' };
+  const cat = (property.category || '').toLowerCase();
+  const title = (property.title || '').toLowerCase();
+  const rawSize = String(property.size ?? '').trim();
+  const rawUnit = String(property.unit ?? '').trim();
+
+  const isNonRoomType =
+    cat === 'plot' ||
+    cat === 'commercial' ||
+    cat === 'kothi' ||
+    cat === 'land' ||
+    title.includes('shop') ||
+    title.includes('plot') ||
+    title.includes('kothi') ||
+    title.includes('sco');
+
+  const hasStaleRoomText = /room\s*set/i.test(rawSize) || /room\s*set/i.test(rawUnit);
+  const dimSqft = parseDimProduct(property.dimensions, property.frontWidth, property.depth);
+  const coveredSqft = parseFloat(String(property.coveredArea || '').replace(/[^0-9.]/g, '')) || 0;
+
+  let areaText = formatPropertyArea(rawSize, rawUnit, property.dimensions);
+  let sqftVal = Number(property.sqft) || 0;
+
+  if (isNonRoomType && hasStaleRoomText) {
+    const realSqft = dimSqft || coveredSqft;
+    if (realSqft > 0) {
+      areaText = `${realSqft.toLocaleString('en-IN')} Sq. Ft.`;
+      sqftVal = realSqft;
+    } else if (property.dimensions) {
+      areaText = property.dimensions;
+    } else {
+      areaText = cat === 'commercial' ? 'Commercial Space' : 'Standard Plot';
+    }
+  } else if (sqftVal === 2250 && dimSqft > 0 && dimSqft !== 2250 && /room\s*set|sq/i.test(`${rawSize} ${rawUnit}`)) {
+    sqftVal = dimSqft;
+  } else if (!sqftVal && (dimSqft || coveredSqft)) {
+    sqftVal = dimSqft || coveredSqft;
+  }
+
+  return {
+    areaText,
+    sqftText: sqftVal > 0 ? `${sqftVal.toLocaleString('en-IN')} ft²` : '—',
+    sqftValue: sqftVal
+  };
+}
+
+export function computeSqftFromArea(sizeVal, unitVal, frontWidth = '', depth = '') {
+  const dimProduct = parseDimProduct('', frontWidth, depth);
+  const num = parseFloat(String(sizeVal ?? '').replace(/[^0-9.]/g, '')) || 0;
+  const u = String(unitVal || '').toLowerCase();
+  if (u.includes('kanal')) return num > 0 ? Math.round(num * 5445) : dimProduct;
+  if (u.includes('marla')) return num > 0 ? Math.round(num * 225) : dimProduct;
+  if (u.includes('gaj') || u.includes('yard')) return num > 0 ? Math.round(num * 9) : dimProduct;
+  if (u.includes('acre')) return num > 0 ? Math.round(num * 43560) : dimProduct;
+  if (u.includes('sq')) return num > 0 ? Math.round(num) : dimProduct;
+  if (dimProduct > 0) return dimProduct;
+  return num > 0 ? Math.round(num * 225) : 0;
+}
+
+export function formatIndianPriceLabel(price, purpose = 'buy') {
+  const p = Number(price) || 0;
+  if (p <= 0) return '';
+  if (purpose === 'rent') {
+    return `₹${p.toLocaleString('en-IN')}/month`;
+  }
+  if (p >= 10000000) {
+    return `₹${(p / 10000000).toFixed(2).replace(/\.00$/, '')} Cr`;
+  }
+  if (p >= 100000) {
+    return `₹${(p / 100000).toFixed(2).replace(/\.00$/, '')} Lakh`;
+  }
+  return `₹${p.toLocaleString('en-IN')}`;
+}
+
 function parseCloudJson(rawText) {
   if (!rawText || typeof rawText !== 'string') return null;
   const trimmed = rawText.trim();

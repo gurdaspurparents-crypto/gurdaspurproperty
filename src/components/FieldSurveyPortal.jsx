@@ -33,7 +33,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
-import { addLead, getLeads, getProperties, pushCloudData, syncCloudData, compressImageFileForWeb } from '../utils/storage';
+import { addLead, getLeads, getProperties, pushCloudData, syncCloudData, compressImageFileForWeb, formatIndianPriceLabel, computeSqftFromArea } from '../utils/storage';
 import { exportAllDataToExcel } from '../utils/excelExport';
 import { sendFieldSurveyNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
@@ -141,8 +141,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
   const applyCategoryDefaults = (cat, nextPurpose) => {
     setCategory(cat);
     const defs = getCategoryDefaults(cat);
-    const displaySize = defs.unit === 'Room Set' ? defs.size : `${defs.size} ${defs.unit}`;
-    setSize(displaySize);
+    setSize(defs.size);
     setPropertyParams(prev => ({
       ...prev,
       size: defs.size,
@@ -775,11 +774,11 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
               </div>
             </div>
 
-            {/* Size & Demand */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            {/* Size, Unit & Demand */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Size / Configuration *
+                  Area / Size *
                 </label>
                 <input
                   type="text"
@@ -790,24 +789,62 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
                     setSize(val);
                     setPropertyParams(prev => ({ ...prev, size: val }));
                   }}
-                  placeholder={category === 'commercial' ? 'e.g. 250 Sq. Ft. or 10x25 Shop' : category === 'plot' ? 'e.g. 10 Marla or 1 Kanal' : 'e.g. 1 Room Set, 2 BHK, 10 Marla'}
+                  placeholder={category === 'commercial' ? 'e.g. 250' : category === 'plot' || category === 'kothi' ? 'e.g. 10' : 'e.g. 1 Room Set'}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Expected {purpose === 'rent' ? 'Monthly Rent (₹)' : 'Total Price (₹)'} *
+                  Area Unit *
+                </label>
+                <select
+                  value={propertyParams.unit || 'Marla'}
+                  onChange={(e) => {
+                    const nextUnit = e.target.value;
+                    setPropertyParams(prev => ({ ...prev, unit: nextUnit }));
+                  }}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
+                >
+                  <option value="Marla">Marla</option>
+                  <option value="Kanal">Kanal</option>
+                  <option value="Gaj">Gaj (Sq. Yard)</option>
+                  <option value="Sq. Ft.">Sq. Ft.</option>
+                  <option value="Acre">Acre</option>
+                  {category === 'room' && <option value="Room Set">Room Set</option>}
+                  <option value="BHK">BHK</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {purpose === 'rent' ? 'Monthly Rent (₹)' : 'Total Price (₹)'} *
                 </label>
                 <input
                   type="number"
                   required
                   value={expectedPrice}
                   onChange={(e) => setExpectedPrice(e.target.value)}
-                  placeholder={purpose === 'rent' ? 'e.g. 5500' : 'e.g. 3500000'}
+                  placeholder={purpose === 'rent' ? 'e.g. 20000' : 'e.g. 800000'}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-black text-slate-900"
                 />
               </div>
+            </div>
+
+            {/* Live Clean Format Preview */}
+            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-emerald-950 font-bold">
+                Preview: <span className="text-emerald-700">{size || '—'} {!/marla|kanal|gaj|acre|sq|room|bhk/i.test(String(size)) ? (propertyParams.unit || '') : ''}</span>
+                {(() => {
+                  const sq = computeSqftFromArea(size, propertyParams.unit, propertyParams.frontWidth, propertyParams.depth);
+                  return sq > 0 ? ` (${sq.toLocaleString('en-IN')} Sq. Ft.)` : '';
+                })()}
+              </span>
+              {expectedPrice && (
+                <span className="font-black text-emerald-800">
+                  Price: {formatIndianPriceLabel(expectedPrice, purpose)}
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
