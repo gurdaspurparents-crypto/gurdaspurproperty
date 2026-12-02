@@ -62,8 +62,8 @@ export default function PropertyMediaSection({
         img.src = event.target.result;
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 1200;
-          const MAX_HEIGHT = 1200;
+          const MAX_WIDTH = 900;
+          const MAX_HEIGHT = 900;
           let width = img.width;
           let height = img.height;
 
@@ -79,11 +79,15 @@ export default function PropertyMediaSection({
             }
           }
 
-          canvas.width = width;
-          canvas.height = height;
+          canvas.width = Math.round(width);
+          canvas.height = Math.round(height);
           const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          let dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+          // Re-compress slightly if over 38KB so photos sync cleanly across devices
+          if (dataUrl.length > 38000) {
+            dataUrl = canvas.toDataURL('image/jpeg', 0.45);
+          }
           resolve(dataUrl);
         };
         img.onerror = () => resolve(event.target.result);

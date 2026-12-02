@@ -405,7 +405,10 @@ export default function AdminModal({
       ? '/images/properties/punjab_tubewell_farm.jpg'
       : '/images/properties/gurdaspur_plotted_colony.jpg';
 
-    const images = (survey.images && survey.images.length > 0) ? survey.images : [defaultCover];
+    const validSurveyImages = (survey.images || [])
+      .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
+      .filter(Boolean);
+    const images = validSurveyImages.length > 0 ? validSurveyImages : [defaultCover];
 
     let desc = `${sizeStr} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${survey.locality}, Gurdaspur. `;
     if (survey.subArea) desc += `Location / Landmark: ${survey.subArea}. `;
@@ -562,7 +565,10 @@ export default function AdminModal({
       ? '/images/properties/punjab_tubewell_farm.jpg'
       : '/images/properties/gurdaspur_plotted_colony.jpg';
 
-    const images = (survey.images && survey.images.length > 0) ? survey.images : [defaultCover];
+    const validSurveyImages = (survey.images || [])
+      .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
+      .filter(Boolean);
+    const images = validSurveyImages.length > 0 ? validSurveyImages : [defaultCover];
 
     let desc = `${sizeStr} available for ${isRent ? 'immediate rent' : 'sale'} in ${survey.locality}, Gurdaspur. `;
     if (survey.subArea) desc += `Near ${survey.subArea}. `;

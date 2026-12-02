@@ -235,18 +235,17 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       if (copy.images && Array.isArray(copy.images)) {
         copy.images = copy.images.slice(0, 3).map(img => {
           if (typeof img === 'string') {
-            // Keep normal asset URLs
             if (!img.startsWith('data:')) return img;
-            // Only keep if under 20KB
-            return img.length < 20000 ? img : null;
+            return img.length < 42000 ? img : null;
           } else if (img && typeof img === 'object') {
             const url = img.url || img.dataUrl || '';
-            if (url.startsWith('data:') && url.length > 20000) {
+            if (!url) return null;
+            if (url.startsWith('data:') && url.length > 42000) {
               return { ...img, dataUrl: null, url: null, note: 'Photo on executive device' };
             }
             return img;
           }
-          return img;
+          return null;
         }).filter(Boolean);
       }
       return copy;
@@ -258,10 +257,16 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
     ).slice(0, 15).map(p => {
       const copy = { ...p };
       if (copy.images && Array.isArray(copy.images)) {
-        copy.images = copy.images.slice(0, 2).filter(img => typeof img === 'string' && (!img.startsWith('data:') || img.length < 20000));
+        copy.images = copy.images
+          .slice(0, 3)
+          .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
+          .filter(img => img && (!img.startsWith('data:') || img.length < 42000));
       }
-      if (copy.imageUrl && copy.imageUrl.startsWith('data:') && copy.imageUrl.length > 20000) {
-        copy.imageUrl = '/images/properties/gurdaspur_plotted_colony.jpg';
+      if (copy.imageUrl && typeof copy.imageUrl === 'object') {
+        copy.imageUrl = copy.imageUrl.url || copy.imageUrl.dataUrl || '';
+      }
+      if (!copy.imageUrl || (copy.imageUrl.startsWith('data:') && copy.imageUrl.length > 42000)) {
+        copy.imageUrl = copy.images?.[0] || '/images/properties/gurdaspur_plotted_colony.jpg';
       }
       return copy;
     });
