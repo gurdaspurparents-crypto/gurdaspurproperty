@@ -14,7 +14,7 @@ import {
   Tag, 
   Layers 
 } from 'lucide-react';
-import { compressImageFileForWeb } from '../utils/storage';
+import { uploadImageToCloudOrDataUrl, uploadVideoToCloud } from '../utils/storage';
 
 export const PHOTO_CATEGORIES = [
   'Property Front View',
@@ -41,7 +41,9 @@ export default function PropertyMediaSection({
 }) {
   const [selectedTag, setSelectedTag] = useState('Property Front View');
   const [isCompressing, setIsCompressing] = useState(false);
+  const [photoProgress, setPhotoProgress] = useState('');
   const [isReadingVideo, setIsReadingVideo] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
   const imagesRef = useRef(images);
   imagesRef.current = images;
 
@@ -65,9 +67,6 @@ export default function PropertyMediaSection({
     return cat !== 'Plot Boundaries' && cat !== 'Commercial Frontage';
   });
 
-  // Client-side image compression (<= 18KB JPEG so multiple photos fit reliably across devices)
-  const compressImage = (file) => compressImageFileForWeb(file, 18000);
-
   const handlePhotoUpload = async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
@@ -78,12 +77,14 @@ export default function PropertyMediaSection({
 
     try {
       const currentImages = Array.isArray(imagesRef.current) ? imagesRef.current : [];
-      for (const file of files) {
-        if (currentImages.length + newItems.length >= maxImages) break;
-        const compressedDataUrl = await compressImage(file);
-        if (compressedDataUrl) {
+      const allowedFiles = files.slice(0, Math.max(0, maxImages - currentImages.length));
+      for (let i = 0; i < allowedFiles.length; i++) {
+        const file = allowedFiles[i];
+        setPhotoProgress(`Uploading ${i + 1} / ${allowedFiles.length}...`);
+        const uploadedUrl = await uploadImageToCloudOrDataUrl(file);
+        if (uploadedUrl) {
           newItems.push({
-            url: compressedDataUrl,
+            url: uploadedUrl,
             tag: selectedTag || 'Property Front View',
             name: file.name
           });
@@ -105,6 +106,7 @@ export default function PropertyMediaSection({
       alert("Photo add karne me error aaya. Kripya dubara try karein.");
     } finally {
       setIsCompressing(false);
+      setPhotoProgress('');
       e.target.value = '';
     }
   };
@@ -124,13 +126,13 @@ export default function PropertyMediaSection({
     onImagesChange(updated);
   };
 
-  const handleVideoUpload = (e) => {
+  const handleVideoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
 
-    if (file.size > 25 * 1024 * 1024) {
-      alert("Video file size 25MB se zyada hai. Kripya 30-60 sec ki chhoti clip record karein ya YouTube / Google Drive link paste karein.");
-      e.target.value = '';
+    if (file.size > 50 * 1024 * 1024) {
+      alert("Video file size 50MB se zyada hai. Kripya chhoti clip record karein ya YouTube / Google Drive link paste karein.");
       return;
     }
 
@@ -139,16 +141,40 @@ export default function PropertyMediaSection({
       ? URL.createObjectURL(file)
       : '';
 
-    if (previewUrl) {
+    onVideoFileChange({
+      name: file.name,
+      size: sizeLabel,
+      previewUrl,
+      url: '',
+      dataUrl: ''
+    });
+
+    setIsReadingVideo(true);
+    setVideoProgress(5);
+
+    const cloudVideoUrl = await uploadVideoToCloud(file, (evt) => {
+      if (evt?.percentage != null) {
+        setVideoProgress(Math.round(evt.percentage));
+      }
+    });
+
+    if (cloudVideoUrl) {
+      setIsReadingVideo(false);
+      setVideoProgress(100);
       onVideoFileChange({
         name: file.name,
         size: sizeLabel,
         previewUrl,
+        url: cloudVideoUrl,
         dataUrl: ''
       });
+      if (onVideoUrlChange) {
+        onVideoUrlChange(cloudVideoUrl);
+      }
+      return;
     }
 
-    setIsReadingVideo(true);
+    // Offline fallback: store in IndexedDB locally
     const reader = new FileReader();
     reader.onloadend = () => {
       setIsReadingVideo(false);
@@ -156,15 +182,15 @@ export default function PropertyMediaSection({
         name: file.name,
         size: sizeLabel,
         previewUrl,
+        url: '',
         dataUrl: typeof reader.result === 'string' ? reader.result : ''
       });
     };
     reader.onerror = () => {
       setIsReadingVideo(false);
-      alert("Video file browser me read nahi ho saki. Kripya MP4/MOV video choose karein ya Google Drive/YouTube link paste karein.");
+      alert("Video upload nahi ho saki. Kripya internet check karein ya MP4/MOV video choose karein.");
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   return (
@@ -215,7 +241,7 @@ export default function PropertyMediaSection({
         <label className="p-3 border-2 border-dashed border-rose-300 rounded-xl bg-rose-50/50 hover:bg-rose-100/60 flex items-center justify-center gap-2 cursor-pointer transition-all">
           <Camera className="w-5 h-5 text-rose-600" />
           <span className="text-xs font-bold text-rose-900">
-            {isCompressing ? 'Compressing...' : `Snap Photo as "${selectedTag}"`}
+            {isCompressing ? (photoProgress || 'Uploading...') : `Snap Photo as "${selectedTag}"`}
           </span>
           <input
             type="file"
@@ -314,9 +340,9 @@ export default function PropertyMediaSection({
               </button>
             </div>
 
-            {(videoFile.previewUrl || videoFile.dataUrl) && (
+            {(videoFile.previewUrl || videoFile.url || videoFile.dataUrl) && (
               <video
-                src={videoFile.previewUrl || videoFile.dataUrl}
+                src={videoFile.previewUrl || videoFile.url || videoFile.dataUrl}
                 controls
                 playsInline
                 className="w-full max-h-48 rounded-lg bg-black object-contain shadow-inner"
@@ -324,12 +350,17 @@ export default function PropertyMediaSection({
             )}
             {isReadingVideo && (
               <p className="text-[11px] font-bold text-purple-700 animate-pulse">
-                Saving video locally... Please wait a moment before clicking Submit.
+                Uploading video to cloud {videoProgress > 0 ? `(${videoProgress}%)` : ''}... Please wait before clicking Submit.
               </p>
             )}
-            {!videoUrl && (
+            {!isReadingVideo && (videoFile.url || videoUrl) && (
+              <p className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                ✅ Video uploaded to cloud! Owner aur website par sabhi devices par chalega.
+              </p>
+            )}
+            {!isReadingVideo && !videoFile.url && !videoUrl && (
               <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-snug">
-                Video attached! Submit ke baad is phone par turant chalega; Owner ke dusre phone/PC par dikhane ke liye submit ke baad WhatsApp par share karein ya neeche Drive/YouTube link daalein.
+                Video attached locally. Agar cloud upload offline raha to WhatsApp ya Drive link se share karein.
               </p>
             )}
           </div>
@@ -337,7 +368,7 @@ export default function PropertyMediaSection({
           <label className="p-3 border-2 border-dashed border-purple-300 rounded-xl bg-purple-50/50 hover:bg-purple-100/60 flex items-center justify-center gap-2 cursor-pointer transition-all">
             <Film className="w-4 h-4 text-purple-600" />
             <span className="text-xs font-bold text-purple-900">
-              {isReadingVideo ? 'Loading Video...' : 'Record / Upload Walkthrough Video (Max 25MB)'}
+              {isReadingVideo ? `Uploading Video (${videoProgress}%)...` : 'Record / Upload Walkthrough Video (Max 50MB)'}
             </span>
             <input
               type="file"

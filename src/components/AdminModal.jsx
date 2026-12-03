@@ -62,6 +62,8 @@ import {
   clearAdminSession,
   getMediaItem,
   compressImageFileForWeb,
+  uploadImageToCloudOrDataUrl,
+  uploadVideoToCloud,
   formatPropertyAreaInfo,
   computeSqftFromArea,
   formatIndianPriceLabel
@@ -159,6 +161,9 @@ export default function AdminModal({
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(null);
   const [hydratedVideos, setHydratedVideos] = useState({});
+  const [isUploadingPropPhotos, setIsUploadingPropPhotos] = useState(false);
+  const [isUploadingPropVideo, setIsUploadingPropVideo] = useState(false);
+  const [propVideoProgress, setPropVideoProgress] = useState(0);
 
   // Quick Manual / Email Import State
   const [showImportModal, setShowImportModal] = useState(false);
@@ -516,9 +521,9 @@ export default function AdminModal({
       surveyorPhone: lead.surveyorPhone || '',
       description: lead.notes || `Prime verified ${lead.category || 'property'} located on ${lead.locality}. Road width: ${lead.roadWidth || '30 Feet'}. Clear government registry with authenticated mutation (Inteqaal). Direct deals handled via Travelx Gurdaspur Property Consultants.`,
       amenities: `${lead.roadWidth || '30 Ft Road'}, Immediate Registry, 100% Clear Mutation (Inteqaal), Verified Title`,
-      imageUrl: leadImages.length > 0 ? (typeof leadImages[0] === 'string' ? leadImages[0] : leadImages[0].url) : defaultCover,
-      images: leadImages.length > 0 ? leadImages : [defaultCover],
-      videoUrl: lead.videoUrl || '',
+      imageUrl: leadImages.length > 0 ? (typeof leadImages[0] === 'string' ? leadImages[0] : (leadImages[0]?.url || leadImages[0]?.dataUrl || defaultCover)) : defaultCover,
+      images: leadImages.length > 0 ? leadImages.map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || ''))).filter(Boolean) : [defaultCover],
+      videoUrl: lead.videoUrl || lead.videoFile?.url || '',
       badge: 'Direct Listing',
       verified: true,
       facing: lead.facing || 'East'
@@ -635,7 +640,7 @@ export default function AdminModal({
       amenities: amenities,
       imageUrl: images[0],
       images: images,
-      videoUrl: survey.videoUrl || '',
+      videoUrl: survey.videoUrl || survey.videoFile?.url || '',
       badge: 'Field Verified',
       verified: true,
       facing: survey.facing || 'East',
@@ -726,7 +731,7 @@ export default function AdminModal({
       amenities: lead.amenities ? (Array.isArray(lead.amenities) ? lead.amenities : lead.amenities.split(',').map(a => a.trim())) : ['Verified Title', 'Direct Deal', 'Tehsil Registry Ready'],
       imageUrl: images[0],
       images: images,
-      videoUrl: lead.videoUrl || '',
+      videoUrl: lead.videoUrl || lead.videoFile?.url || '',
       badge: 'Owner Verified',
       verified: true,
       facing: lead.facing || 'East',
@@ -839,7 +844,7 @@ export default function AdminModal({
       amenities: `${survey.parking || 'Parking'}, ${survey.electricityMeter || 'Sub-Meter'}, Physical GPS Verified Visit, Direct Landlord Deal`,
       imageUrl: images[0],
       images: images,
-      videoUrl: survey.videoUrl || '',
+      videoUrl: survey.videoUrl || survey.videoFile?.url || '',
       badge: 'Field Verified',
       verified: true,
       facing: survey.facing || 'East'
@@ -860,6 +865,7 @@ export default function AdminModal({
     const numericSqft = parseFloat(propForm.sqft) || computeSqftFromArea(finalSize, finalUnit, propForm.frontWidth, propForm.depth) || 0;
     const syncedPriceLabel = formatIndianPriceLabel(numericPrice, propForm.purpose) || propForm.pricePerUnit || '';
     let resolvedImages = (propForm.images && propForm.images.length > 0 ? propForm.images : [propForm.imageUrl])
+      .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
       .filter(Boolean);
 
     if (propForm.imageUrl && !propForm.imageUrl.startsWith('/images/properties/') && resolvedImages[0] !== propForm.imageUrl) {
@@ -958,7 +964,7 @@ export default function AdminModal({
     }
   };
 
-  const compressImageFile = (file) => compressImageFileForWeb(file, 18000);
+  const compressImageFile = (file) => uploadImageToCloudOrDataUrl(file);
 
   const handleDeleteLeadPhoto = (leadId, photoIndex, e) => {
     e.preventDefault();
@@ -973,7 +979,8 @@ export default function AdminModal({
   };
 
   const handleAddPhotosToLead = async (leadId, e) => {
-    const files = Array.from(e.target.files);
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
     if (!files.length) return;
 
     const currentLead = leads.find(l => l.id === leadId);
@@ -985,13 +992,16 @@ export default function AdminModal({
     }
 
     const selectedFiles = files.slice(0, remainingSlots);
-    const compressedList = await Promise.all(selectedFiles.map(compressImageFile));
-    const validCompressed = compressedList.filter(Boolean);
+    const uploadedList = await Promise.all(selectedFiles.map(compressImageFile));
+    const valid = uploadedList.filter(Boolean);
+    if (valid.length === 0) {
+      alert("Photo upload nahi ho saki. Kripya JPG/PNG photo choose karein.");
+      return;
+    }
 
-    const updatedImages = [...existingImages, ...validCompressed];
-    updateLead(leadId, { images: updatedImages });
-    setLeads(getLeads());
-    e.target.value = '';
+    const updatedImages = [...existingImages, ...valid];
+    const nextLeads = updateLead(leadId, { images: updatedImages });
+    setLeads(nextLeads);
   };
 
   const handleDeleteLead = (id) => {
@@ -1030,27 +1040,68 @@ export default function AdminModal({
   };
 
   const handleAddPhotosToPropForm = async (e) => {
-    const files = Array.from(e.target.files);
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
     if (!files.length) return;
-    // Drop stock placeholder images when admin uploads real property photos
-    const currentImages = (propForm.images && propForm.images.length > 0
-      ? propForm.images
-      : (propForm.imageUrl ? [propForm.imageUrl] : [])
-    ).filter(img => img && (typeof img !== 'string' || !img.startsWith('/images/properties/')));
 
-    const compressedList = await Promise.all(files.map(compressImageFile));
-    const valid = compressedList.filter(Boolean);
-    if (valid.length === 0) {
-      e.target.value = '';
+    setIsUploadingPropPhotos(true);
+    try {
+      const uploadedList = await Promise.all(files.map(uploadImageToCloudOrDataUrl));
+      const valid = uploadedList.filter(Boolean);
+      if (valid.length === 0) {
+        alert("Photo add nahi ho saki. Kripya JPG/PNG photo choose karein.");
+        return;
+      }
+      setPropForm((prev) => {
+        const currentImages = (prev.images && prev.images.length > 0
+          ? prev.images
+          : (prev.imageUrl ? [prev.imageUrl] : [])
+        )
+          .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
+          .filter(url => url && !url.startsWith('/images/properties/'));
+        const remaining = Math.max(0, 15 - currentImages.length);
+        const updated = [...currentImages, ...valid.slice(0, remaining)];
+        return {
+          ...prev,
+          imageUrl: updated[0] || '',
+          images: updated
+        };
+      });
+    } catch (err) {
+      console.warn('Admin photo upload error:', err);
+      alert("Photos upload karne me error aaya.");
+    } finally {
+      setIsUploadingPropPhotos(false);
+    }
+  };
+
+  const handleUploadPropVideoFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > 50 * 1024 * 1024) {
+      alert("Video size 50MB se zyada hai. Kripya chhota video choose karein ya YouTube/Google Drive link paste karein.");
       return;
     }
-    const updated = [...currentImages, ...valid];
-    setPropForm({
-      ...propForm,
-      imageUrl: updated[0] || '',
-      images: updated
-    });
-    e.target.value = '';
+
+    setIsUploadingPropVideo(true);
+    setPropVideoProgress(5);
+    try {
+      const cloudUrl = await uploadVideoToCloud(file, (evt) => {
+        if (evt?.percentage != null) {
+          setPropVideoProgress(Math.round(evt.percentage));
+        }
+      });
+      if (cloudUrl) {
+        setPropForm((prev) => ({ ...prev, videoUrl: cloudUrl }));
+      } else {
+        alert("Video cloud par upload nahi ho saki. Internet check karein ya YouTube / Google Drive link paste karein.");
+      }
+    } finally {
+      setIsUploadingPropVideo(false);
+      setPropVideoProgress(0);
+    }
   };
 
   const handleDeletePropFormPhoto = (index, e) => {
@@ -2220,14 +2271,32 @@ export default function AdminModal({
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Video Walkthrough URL (Optional)</label>
-                            <input
-                              type="text"
-                              placeholder="https://youtu.be/... or Google Drive"
-                              value={propForm.videoUrl || ''}
-                              onChange={(e) => setPropForm({ ...propForm, videoUrl: e.target.value })}
-                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
-                            />
+                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Video Walkthrough URL or Upload Video (MP4/MOV)</label>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                placeholder="https://youtu.be/... or upload video file ->"
+                                value={propForm.videoUrl || ''}
+                                onChange={(e) => setPropForm({ ...propForm, videoUrl: e.target.value })}
+                                className="flex-1 min-w-[160px] bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
+                              />
+                              <label className="inline-flex items-center gap-1 px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold cursor-pointer shrink-0 shadow-xs">
+                                <Video className="w-3.5 h-3.5" />
+                                <span>{isUploadingPropVideo ? `${propVideoProgress}%...` : 'Upload Video'}</span>
+                                <input
+                                  type="file"
+                                  accept="video/*,.mp4,.mov"
+                                  onChange={handleUploadPropVideoFile}
+                                  disabled={isUploadingPropVideo}
+                                  className="hidden"
+                                />
+                              </label>
+                            </div>
+                            {propForm.videoUrl && (propForm.videoUrl.includes('blob.vercel-storage.com') || /\.(mp4|mov|webm|m4v)(\?|$)/i.test(propForm.videoUrl)) && (
+                              <div className="mt-2 bg-black rounded-lg overflow-hidden">
+                                <video src={propForm.videoUrl} controls playsInline className="w-full max-h-40 object-contain" />
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -2236,16 +2305,17 @@ export default function AdminModal({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[11px] font-bold uppercase text-slate-600 flex items-center gap-1.5">
                               <Camera className="w-3.5 h-3.5 text-blue-600" />
-                              <span>Listing Gallery Photos ({(propForm.images || []).length} Photos)</span>
+                              <span>Listing Gallery Photos ({(propForm.images || []).length} / 15 Photos)</span>
                             </span>
                             <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-xs">
                               <Plus className="w-3.5 h-3.5" />
-                              <span>+ Add Photos from Device</span>
+                              <span>{isUploadingPropPhotos ? 'Uploading Photos...' : '+ Add Photos from Device'}</span>
                               <input 
                                 type="file" 
                                 multiple 
                                 accept="image/*" 
                                 onChange={handleAddPhotosToPropForm} 
+                                disabled={isUploadingPropPhotos}
                                 className="hidden" 
                               />
                             </label>
@@ -2253,9 +2323,11 @@ export default function AdminModal({
 
                           {(propForm.images && propForm.images.length > 0) ? (
                             <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 pt-1">
-                              {propForm.images.map((img, idx) => (
+                              {propForm.images.map((img, idx) => {
+                                const imgSrc = typeof img === 'string' ? img : (img?.url || img?.dataUrl || '');
+                                return (
                                 <div key={idx} className="relative aspect-square rounded-lg overflow-hidden border border-slate-300 bg-slate-900 group shadow-xs">
-                                  <img src={img} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
+                                  <img src={imgSrc} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
                                   <span className="absolute bottom-0.5 left-0.5 bg-black/75 text-[8px] text-white px-1 rounded font-mono">
                                     {idx === 0 ? 'Cover' : `#${idx + 1}`}
                                   </span>
@@ -2268,7 +2340,8 @@ export default function AdminModal({
                                     <Trash2 className="w-3 h-3" />
                                   </button>
                                 </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           ) : (
                             <p className="text-[11px] text-slate-400 italic">No gallery photos uploaded yet. Click "+ Add Photos from Device" above or enter a cover URL.</p>
@@ -2989,14 +3062,14 @@ export default function AdminModal({
                                     </span>
                                   </div>
 
-                                  {(survey.videoFile?.dataUrl || hydratedVideos[survey.id]) ? (
+                                  {(survey.videoFile?.url || survey.videoFile?.dataUrl || hydratedVideos[survey.id]) ? (
                                     <div className="bg-white p-2.5 rounded-xl border border-rose-200 space-y-1.5">
                                       <div className="flex items-center justify-between text-xs text-slate-700">
                                         <span className="font-bold truncate">{survey.videoFile?.name || 'Walkthrough Video'}</span>
                                         <span className="text-[10px] text-slate-400 font-mono">({survey.videoFile?.size || ''})</span>
                                       </div>
                                       <video 
-                                        src={survey.videoFile?.dataUrl || hydratedVideos[survey.id]} 
+                                        src={survey.videoFile?.url || survey.videoFile?.dataUrl || hydratedVideos[survey.id]} 
                                         controls 
                                         playsInline
                                         className="w-full max-h-56 rounded-lg bg-black object-contain shadow-inner"
@@ -3542,9 +3615,9 @@ export default function AdminModal({
                                       <span className="font-bold text-slate-800 truncate">{lead.videoFile.name}</span>
                                       <span className="text-[10px] text-slate-500 font-medium">{lead.videoFile.size}</span>
                                     </div>
-                                    {(lead.videoFile.dataUrl || hydratedVideos[lead.id]) ? (
+                                    {(lead.videoFile.url || lead.videoFile.dataUrl || hydratedVideos[lead.id]) ? (
                                       <video 
-                                        src={lead.videoFile.dataUrl || hydratedVideos[lead.id]} 
+                                        src={lead.videoFile.url || lead.videoFile.dataUrl || hydratedVideos[lead.id]} 
                                         controls 
                                         playsInline
                                         className="w-full max-h-48 rounded-lg bg-black object-contain shadow-inner"

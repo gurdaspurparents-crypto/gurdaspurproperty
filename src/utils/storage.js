@@ -1,5 +1,6 @@
 import { initialProperties } from "../data/initialProperties";
 import { saveMediaItem, getMediaItem } from "./mediaDb";
+import { upload as uploadToVercelBlob } from "@vercel/blob/client";
 
 export { getMediaItem };
 
@@ -266,6 +267,112 @@ export async function compressImageFileForWeb(file, maxLength = 20000) {
     alert(`"${file.name}" format is not supported directly by web browsers. Please select a JPG/PNG photo, change camera format to "Most Compatible", or take a screenshot.`);
   }
   return null;
+}
+
+function sanitizeUploadFilename(name, fallbackExt = 'jpg') {
+  const clean = String(name || `media.${fallbackExt}`)
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/^_+/, '');
+  return `media/${Date.now()}-${clean || `file.${fallbackExt}`}`;
+}
+
+function dataUrlToBlob(dataUrl) {
+  try {
+    const [header, b64] = dataUrl.split(',');
+    const mimeMatch = header.match(/data:([^;]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  } catch (_) {
+    return null;
+  }
+}
+
+async function compressImageToJpegBlob(file, maxDim = 1280, quality = 0.80) {
+  if (!file || typeof URL === 'undefined' || typeof document === 'undefined') return null;
+  const objectUrl = URL.createObjectURL(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        URL.revokeObjectURL(objectUrl);
+        let w = img.width;
+        let h = img.height;
+        if (w > h && w > maxDim) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else if (h > maxDim) {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, w);
+        canvas.height = Math.max(1, h);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => resolve(blob || null), 'image/jpeg', quality);
+      } catch (_) {
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(null);
+    };
+    img.src = objectUrl;
+  });
+}
+
+async function uploadBlobToCloud(blobOrFile, filename, contentType, onProgress) {
+  try {
+    const res = await uploadToVercelBlob(sanitizeUploadFilename(filename), blobOrFile, {
+      access: 'public',
+      handleUploadUrl: '/api/upload',
+      contentType: contentType || blobOrFile.type || 'application/octet-stream',
+      multipart: blobOrFile.size > 4 * 1024 * 1024,
+      onUploadProgress: onProgress
+    });
+    return res?.url || null;
+  } catch (err) {
+    console.warn('Cloud blob upload unavailable, using local fallback:', err?.message || err);
+    return null;
+  }
+}
+
+export async function uploadImageToCloudOrDataUrl(file) {
+  if (!file) return null;
+  // 1. Try high-res HD JPEG -> Vercel Blob CDN URL
+  const hdBlob = await compressImageToJpegBlob(file, 1280, 0.80);
+  if (hdBlob) {
+    const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg';
+    const cloudUrl = await uploadBlobToCloud(hdBlob, baseName, 'image/jpeg');
+    if (cloudUrl) return cloudUrl;
+  }
+  // 2. Fallback to compact base64 JPEG (offline / local Vite dev)
+  return await compressImageFileForWeb(file, 16000);
+}
+
+export async function uploadVideoToCloud(file, onProgress) {
+  if (!file) return null;
+  return await uploadBlobToCloud(
+    file,
+    file.name || 'walkthrough.mp4',
+    file.type || 'video/mp4',
+    onProgress
+  );
+}
+
+async function promoteDataUrlToCloud(rawUrl, fallbackMaxLen = 14000) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  if (!rawUrl.startsWith('data:image/')) return rawUrl;
+  const blob = dataUrlToBlob(rawUrl);
+  if (blob) {
+    const cloudUrl = await uploadBlobToCloud(blob, `migrated-${Date.now()}.jpg`, blob.type || 'image/jpeg');
+    if (cloudUrl) return cloudUrl;
+  }
+  return await compressDataUrlForCloud(rawUrl, fallbackMaxLen);
 }
 
 export const getDeletedLeadIds = () => {
@@ -548,7 +655,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
     const rawLeads = leadsToPush || getLeads();
     const deletedIds = getDeletedLeadIds();
     
-    // Sanitize leads and compress photos cleanly so multiple photos fit inside ExtendsClass quota
+    // Sanitize leads and upload/preserve up to 15 photos + video URLs
     const sanitizedLeads = await Promise.all(
       rawLeads
         .filter(l => l && !deletedIds.includes(l.id) && l.id !== 'LEAD-123456' && !l.name?.toLowerCase().includes('manjit singh'))
@@ -559,22 +666,23 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
             copy.videoFile = {
               name: copy.videoFile.name,
               size: copy.videoFile.size,
+              url: copy.videoFile.url || '',
               hasVideo: true,
               mediaId: copy.videoFile.mediaId || (copy.id + '_video')
             };
           }
+          if (!copy.videoUrl && copy.videoFile?.url) {
+            copy.videoUrl = copy.videoFile.url;
+          }
           if (copy.images && Array.isArray(copy.images)) {
             const compressedLeadImgs = await Promise.all(
-              copy.images.slice(0, 3).map(async (img) => {
+              copy.images.slice(0, 15).map(async (img) => {
                 if (typeof img === 'string') {
-                  if (!img.startsWith('data:')) return img;
-                  return await compressDataUrlForCloud(img, 14000);
+                  return await promoteDataUrlToCloud(img, 14000);
                 } else if (img && typeof img === 'object') {
                   const rawUrl = img.url || img.dataUrl || '';
                   if (!rawUrl) return null;
-                  const compactUrl = rawUrl.startsWith('data:image/')
-                    ? await compressDataUrlForCloud(rawUrl, 14000)
-                    : rawUrl;
+                  const compactUrl = await promoteDataUrlToCloud(rawUrl, 14000);
                   if (!compactUrl) return null;
                   return { tag: img.tag || 'Property View', url: compactUrl, name: img.name || '' };
                 }
@@ -600,10 +708,10 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       }
       if (copy.images && Array.isArray(copy.images)) {
         const compressedImgs = await Promise.all(
-          copy.images.slice(0, 3).map(async (img) => {
+          copy.images.slice(0, 15).map(async (img) => {
             const rawUrl = typeof img === 'string' ? img : (img?.url || img?.dataUrl || '');
             if (!rawUrl) return null;
-            return await compressDataUrlForCloud(rawUrl, propImgBudget);
+            return await promoteDataUrlToCloud(rawUrl, propImgBudget);
           })
         );
         copy.images = compressedImgs.filter(Boolean);
@@ -612,7 +720,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
         copy.imageUrl = copy.imageUrl.url || copy.imageUrl.dataUrl || '';
       }
       if (copy.imageUrl && copy.imageUrl.startsWith('data:image/')) {
-        copy.imageUrl = await compressDataUrlForCloud(copy.imageUrl, propImgBudget);
+        copy.imageUrl = await promoteDataUrlToCloud(copy.imageUrl, propImgBudget);
       }
       if (!copy.imageUrl || (copy.imageUrl.startsWith('data:') && copy.imageUrl.length > 22000)) {
         copy.imageUrl = copy.images?.[0] || '/images/properties/gurdaspur_plotted_colony.jpg';
@@ -929,6 +1037,7 @@ export const addLead = async (lead) => {
       sanitizedVideoFile = {
         name: lead.videoFile.name,
         size: lead.videoFile.size,
+        url: lead.videoFile.url || lead.videoUrl || '',
         hasVideo: true,
         mediaId: newId + '_video'
       };

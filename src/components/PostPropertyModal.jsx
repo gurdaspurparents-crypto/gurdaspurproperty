@@ -242,8 +242,8 @@ export default function PostPropertyModal({ isOpen, onClose, settings, customerU
       isNegotiable: formData.isNegotiable,
       notes: formData.description,
       images: uploadedImages,
-      videoUrl: formData.videoUrl,
-      videoFile: videoFile ? { name: videoFile.name, size: videoFile.size, dataUrl: videoFile.dataUrl } : null,
+      videoUrl: formData.videoUrl || videoFile?.url || '',
+      videoFile: videoFile ? { name: videoFile.name, size: videoFile.size, url: videoFile.url || '', dataUrl: videoFile.dataUrl || '' } : null,
       isConfidential: true
     };
 

@@ -343,9 +343,9 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
       notes: notes.trim(),
       images: uploadedImages,
       videoFile: videoFile
-        ? { name: videoFile.name, size: videoFile.size, dataUrl: videoFile.dataUrl || '' }
+        ? { name: videoFile.name, size: videoFile.size, url: videoFile.url || '', dataUrl: videoFile.dataUrl || '' }
         : null,
-      videoUrl: videoUrl.trim(),
+      videoUrl: videoUrl.trim() || videoFile?.url || '',
       gpsCoordinates: gpsLocation,
       googleMapsUrl,
       createdAt: new Date().toISOString()

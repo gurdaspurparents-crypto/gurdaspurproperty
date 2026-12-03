@@ -388,29 +388,44 @@ export default function PropertyDetailModal({
               </div>
             )}
 
-            {/* Video Walkthrough Banner */}
-            {property.videoUrl && (
-              <div className="mt-3 flex items-center justify-between p-3 rounded-xl bg-purple-50 border border-purple-200 shadow-2xs">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-purple-600 text-white flex items-center justify-center shrink-0">
-                    <Play className="w-4 h-4 fill-white" />
+            {/* Video Walkthrough Banner / Inline Player */}
+            {property.videoUrl && (() => {
+              const vUrl = String(property.videoUrl);
+              const isDirectVideo = /\.(mp4|mov|webm|m4v)(\?|$)/i.test(vUrl) || vUrl.includes('blob.vercel-storage.com');
+              return (
+                <div className="mt-3 p-3.5 rounded-2xl bg-purple-50 border border-purple-200 shadow-2xs space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-purple-600 text-white flex items-center justify-center shrink-0">
+                        <Play className="w-4 h-4 fill-white" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-purple-950">Property Video Walkthrough</div>
+                        <div className="text-[10px] text-purple-700">Recorded on-site property video tour</div>
+                      </div>
+                    </div>
+                    <a
+                      href={vUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-white" />
+                      <span>{isDirectVideo ? 'Open Full Video' : 'Watch Video Tour'}</span>
+                    </a>
                   </div>
-                  <div>
-                    <div className="text-xs font-bold text-purple-950">Property Video Walkthrough Available</div>
-                    <div className="text-[10px] text-purple-700">Watch full recorded walkthrough virtual tour</div>
-                  </div>
+                  {isDirectVideo && (
+                    <video
+                      src={vUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full max-h-80 rounded-xl bg-black object-contain shadow-inner"
+                    />
+                  )}
                 </div>
-                <a
-                  href={property.videoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 shrink-0"
-                >
-                  <Play className="w-3.5 h-3.5 fill-white" />
-                  <span>Watch Video Tour</span>
-                </a>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Price & Title section */}
