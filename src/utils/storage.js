@@ -592,6 +592,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       p => p && p.id && !initialProperties.some(ip => ip.id === p.id)
     ).slice(0, 15);
 
+    const propImgBudget = rawCustomProps.length > 3 ? 10500 : 15000;
     const customProps = await Promise.all(rawCustomProps.map(async (p) => {
       const copy = { ...p };
       if (copy.videoUrl && copy.videoUrl.startsWith('data:')) {
@@ -602,7 +603,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
           copy.images.slice(0, 3).map(async (img) => {
             const rawUrl = typeof img === 'string' ? img : (img?.url || img?.dataUrl || '');
             if (!rawUrl) return null;
-            return await compressDataUrlForCloud(rawUrl, 15000);
+            return await compressDataUrlForCloud(rawUrl, propImgBudget);
           })
         );
         copy.images = compressedImgs.filter(Boolean);
@@ -611,7 +612,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
         copy.imageUrl = copy.imageUrl.url || copy.imageUrl.dataUrl || '';
       }
       if (copy.imageUrl && copy.imageUrl.startsWith('data:image/')) {
-        copy.imageUrl = await compressDataUrlForCloud(copy.imageUrl, 15000);
+        copy.imageUrl = await compressDataUrlForCloud(copy.imageUrl, propImgBudget);
       }
       if (!copy.imageUrl || (copy.imageUrl.startsWith('data:') && copy.imageUrl.length > 22000)) {
         copy.imageUrl = copy.images?.[0] || '/images/properties/gurdaspur_plotted_colony.jpg';
