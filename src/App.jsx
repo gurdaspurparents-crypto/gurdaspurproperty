@@ -59,6 +59,7 @@ export default function App() {
   const [isStampDutyOpen, setIsStampDutyOpen] = useState(false);
   const [isPostPropertyOpen, setIsPostPropertyOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [pendingDeepLinkPropId, setPendingDeepLinkPropId] = useState(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -79,9 +80,29 @@ export default function App() {
       }
     });
 
+    const extractPropertyIdFromUrl = () => {
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        const qId = params.get('property') || params.get('id') || '';
+        if (qId) return qId.trim();
+        const rawHash = window.location.hash || '';
+        const hashMatch = rawHash.match(/^#(?:property=|gp-)/i);
+        if (hashMatch) {
+          return rawHash.replace(/^#(?:property=)?/i, '').trim();
+        }
+        const pathMatch = (window.location.pathname || '').match(/^\/property\/([^/]+)/i);
+        if (pathMatch?.[1]) return decodeURIComponent(pathMatch[1]).trim();
+      } catch (_) {}
+      return null;
+    };
+
     const checkHash = () => {
       const hash = (window.location.hash || '').toLowerCase();
       const pathname = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '') || '/';
+      const deepPropId = extractPropertyIdFromUrl();
+      if (deepPropId) {
+        setPendingDeepLinkPropId(deepPropId);
+      }
 
       if (
         hash === '#survey' || 
@@ -118,6 +139,18 @@ export default function App() {
       window.removeEventListener('popstate', checkHash);
     };
   }, []);
+
+  // Automatically open property detail modal when visiting a direct ?property=GP-xxx share link
+  useEffect(() => {
+    if (!pendingDeepLinkPropId || !Array.isArray(properties) || properties.length === 0) return;
+    const target = properties.find(
+      (p) => String(p?.id || '').toLowerCase() === String(pendingDeepLinkPropId).toLowerCase()
+    );
+    if (target) {
+      setSelectedProperty(target);
+      setPendingDeepLinkPropId(null);
+    }
+  }, [properties, pendingDeepLinkPropId]);
 
   // Filter Logic
   const filteredProperties = useMemo(() => {
@@ -384,7 +417,12 @@ export default function App() {
                 key={property.id}
                 property={property}
                 settings={settings}
-                onSelectProperty={(prop) => setSelectedProperty(prop)}
+                onSelectProperty={(prop) => {
+                  setSelectedProperty(prop);
+                  if (prop?.id) {
+                    window.history.replaceState(null, '', `/?property=${encodeURIComponent(prop.id)}`);
+                  }
+                }}
               />
             ))}
           </div>
@@ -452,7 +490,12 @@ export default function App() {
         <PropertyDetailModal
           property={selectedProperty}
           settings={settings}
-          onClose={() => setSelectedProperty(null)}
+          onClose={() => {
+            setSelectedProperty(null);
+            if ((window.location.search || '').includes('property=')) {
+              window.history.replaceState(null, '', '/');
+            }
+          }}
           onOpenCalculator={() => {
             setSelectedProperty(null);
             setIsCalculatorOpen(true);

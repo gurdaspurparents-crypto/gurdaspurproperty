@@ -43,7 +43,8 @@ import {
   Smartphone,
   FileSpreadsheet,
   LayoutDashboard,
-  Search
+  Search,
+  Share2
 } from 'lucide-react';
 import { 
   getLeads, 
@@ -66,7 +67,9 @@ import {
   uploadVideoToCloud,
   formatPropertyAreaInfo,
   computeSqftFromArea,
-  formatIndianPriceLabel
+  formatIndianPriceLabel,
+  sharePropertyOnWhatsApp,
+  copyPropertyShareLink
 } from '../utils/storage';
 import { exportAllDataToExcel } from '../utils/excelExport';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
@@ -1901,6 +1904,14 @@ export default function AdminModal({
                                           <>
                                             <button
                                               type="button"
+                                              onClick={() => sharePropertyOnWhatsApp(row.raw)}
+                                              className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                                              title="Share direct property link on WhatsApp"
+                                            >
+                                              Share
+                                            </button>
+                                            <button
+                                              type="button"
                                               onClick={() => handleEditClick(row.raw)}
                                               className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold cursor-pointer"
                                             >
@@ -2467,6 +2478,25 @@ export default function AdminModal({
                             </td>
                             <td className="p-3 text-right">
                               <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => sharePropertyOnWhatsApp(p)}
+                                  className="p-1 rounded text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                                  title="Share direct property link on WhatsApp"
+                                >
+                                  <Share2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const url = await copyPropertyShareLink(p);
+                                    alert(`✅ Direct Property Link Copied!\n\n${url}\n\nIs link ko kisi ko bhi bhejenge to seedha yahi property open hogi.`);
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10px] font-bold cursor-pointer"
+                                  title="Copy direct property link"
+                                >
+                                  Copy Link
+                                </button>
                                 <button
                                   onClick={() => handleEditClick(p)}
                                   className="p-1 rounded text-slate-400 hover:text-slate-800 hover:bg-slate-100"

@@ -13,9 +13,12 @@ import {
   FileCheck2,
   Play,
   Calculator,
-  FileText
+  FileText,
+  Share2,
+  Check,
+  Copy
 } from 'lucide-react';
-import { formatPropertyAreaInfo } from '../utils/storage';
+import { formatPropertyAreaInfo, sharePropertyOnWhatsApp, copyPropertyShareLink } from '../utils/storage';
 
 export default function PropertyCard({ 
   property, 
@@ -24,6 +27,8 @@ export default function PropertyCard({
 }) {
   const [activeImgIndex, setActiveImgIndex] = useState(0);
   const [portraitMap, setPortraitMap] = useState({});
+  const [showShareMenu, setShowShareMenu] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const cleanPhone = settings.whatsappNumber.replace(/[^0-9]/g, '');
 
   const formatPrice = (price, purpose) => {
@@ -340,12 +345,12 @@ export default function PropertyCard({
         </div>
 
         {/* Action Controls */}
-        <div className="pt-4 border-t border-slate-100 flex items-center gap-2">
+        <div className="pt-4 border-t border-slate-100 flex items-center gap-1.5 relative">
           
           {/* Details Modal button */}
           <button
             onClick={() => onSelectProperty(property)}
-            className="flex-1 py-2.5 px-3 rounded-xl border-2 border-slate-200 text-xs font-bold text-slate-800 hover:bg-slate-100 transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            className="flex-1 py-2.5 px-2.5 rounded-xl border-2 border-slate-200 text-xs font-bold text-slate-800 hover:bg-slate-100 transition-colors flex items-center justify-center gap-1 cursor-pointer"
           >
             <span>View Details</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -356,12 +361,78 @@ export default function PropertyCard({
             href={`https://wa.me/${cleanPhone}?text=${whatsappMessage}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-black transition-all shadow-md shadow-emerald-600/30 flex items-center justify-center gap-1.5 cursor-pointer hover:scale-[1.03]"
+            className="py-2.5 px-3 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-black transition-all shadow-md shadow-emerald-600/30 flex items-center justify-center gap-1 cursor-pointer hover:scale-[1.03]"
             title="Chat with consultant on WhatsApp"
           >
             <MessageCircle className="w-4 h-4 fill-white text-[#25D366]" />
-            <span>Chat on WhatsApp</span>
+            <span>WhatsApp</span>
           </a>
+
+          {/* Share Property Direct Link Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowShareMenu((prev) => !prev);
+              }}
+              className="p-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors cursor-pointer"
+              title="Share this property on WhatsApp or copy direct link"
+            >
+              {linkCopied ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
+            </button>
+
+            {showShareMenu && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute right-0 bottom-12 z-30 w-48 bg-white rounded-2xl shadow-2xl border border-slate-200 p-1.5 space-y-1 animate-in fade-in"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    sharePropertyOnWhatsApp(property);
+                    setShowShareMenu(false);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 flex items-center gap-2 cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Share on WhatsApp</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await copyPropertyShareLink(property);
+                    setLinkCopied(true);
+                    setShowShareMenu(false);
+                    setTimeout(() => setLinkCopied(false), 2200);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Copy Direct Link</span>
+                </button>
+                {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.share({
+                          title: property.title,
+                          text: `${property.title} — ${property.location}`,
+                          url: `${window.location.origin}/?property=${encodeURIComponent(property.id)}`
+                        });
+                      } catch (_) {}
+                      setShowShareMenu(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-slate-600" />
+                    <span>More Share Options</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Quick Call */}
           <a

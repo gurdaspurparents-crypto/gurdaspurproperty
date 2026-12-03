@@ -1197,3 +1197,54 @@ export const clearAdminSession = () => {
     console.error("Error clearing admin session", e);
   }
 };
+
+export function getPropertyShareUrl(propertyId) {
+  const origin = typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : 'https://www.gurdaspurproperty.in';
+  return `${origin}/?property=${encodeURIComponent(propertyId || '')}`;
+}
+
+export function getPropertyShareText(property) {
+  if (!property) return '';
+  const areaInfo = formatPropertyAreaInfo(property);
+  const priceLabel = formatIndianPriceLabel(property.price, property.purpose) || property.pricePerUnit || '';
+  const url = getPropertyShareUrl(property.id);
+  const lines = [
+    `*${property.title || 'Property in Gurdaspur'}*`,
+    property.purpose === 'rent' ? '🏠 For Rent' : '🏡 For Sale',
+    areaInfo?.areaText ? `📐 Area: ${areaInfo.areaText}` : '',
+    property.location ? `📍 Location: ${property.cityArea || `${property.location}, Gurdaspur`}` : '',
+    priceLabel ? `💰 Price: ${priceLabel}` : '',
+    `🔗 Direct Link: ${url}`
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
+export function sharePropertyOnWhatsApp(property) {
+  const text = getPropertyShareText(property);
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+}
+
+export async function copyPropertyShareLink(property) {
+  const url = getPropertyShareUrl(property?.id);
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      return url;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = url;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    return url;
+  } catch (_) {
+    return url;
+  }
+}
