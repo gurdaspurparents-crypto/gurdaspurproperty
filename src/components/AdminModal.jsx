@@ -60,6 +60,7 @@ import {
   getAdminSession,
   setAdminSession,
   clearAdminSession,
+  getMediaItem,
   compressImageFileForWeb,
   formatPropertyAreaInfo,
   computeSqftFromArea,
@@ -157,6 +158,7 @@ export default function AdminModal({
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(null);
+  const [hydratedVideos, setHydratedVideos] = useState({});
 
   // Quick Manual / Email Import State
   const [showImportModal, setShowImportModal] = useState(false);
@@ -253,6 +255,27 @@ export default function AdminModal({
       return () => clearInterval(pollTimer);
     }
   }, [isOpen, settings]);
+
+  // Restore locally saved walkthrough videos from IndexedDB when available on this device
+  useEffect(() => {
+    if (!isOpen || !leads.length) return;
+    let active = true;
+    (async () => {
+      const updates = {};
+      for (const l of leads) {
+        if (l?.videoFile?.hasVideo && !l.videoFile.dataUrl && !hydratedVideos[l.id]) {
+          const media = await getMediaItem(l.videoFile.mediaId || `${l.id}_video`);
+          if (media?.dataUrl) {
+            updates[l.id] = media.dataUrl;
+          }
+        }
+      }
+      if (active && Object.keys(updates).length > 0) {
+        setHydratedVideos(prev => ({ ...prev, ...updates }));
+      }
+    })();
+    return () => { active = false; };
+  }, [isOpen, leads]);
 
   if (!isOpen) return null;
 
@@ -612,7 +635,7 @@ export default function AdminModal({
       amenities: amenities,
       imageUrl: images[0],
       images: images,
-      videoUrl: survey.videoUrl || (survey.videoFile?.dataUrl ? survey.videoFile.dataUrl : ''),
+      videoUrl: survey.videoUrl || '',
       badge: 'Field Verified',
       verified: true,
       facing: survey.facing || 'East',
@@ -703,7 +726,7 @@ export default function AdminModal({
       amenities: lead.amenities ? (Array.isArray(lead.amenities) ? lead.amenities : lead.amenities.split(',').map(a => a.trim())) : ['Verified Title', 'Direct Deal', 'Tehsil Registry Ready'],
       imageUrl: images[0],
       images: images,
-      videoUrl: lead.videoUrl || (lead.videoFile?.dataUrl ? lead.videoFile.dataUrl : ''),
+      videoUrl: lead.videoUrl || '',
       badge: 'Owner Verified',
       verified: true,
       facing: lead.facing || 'East',
@@ -816,7 +839,7 @@ export default function AdminModal({
       amenities: `${survey.parking || 'Parking'}, ${survey.electricityMeter || 'Sub-Meter'}, Physical GPS Verified Visit, Direct Landlord Deal`,
       imageUrl: images[0],
       images: images,
-      videoUrl: survey.videoUrl || (survey.videoFile?.dataUrl ? survey.videoFile.dataUrl : ''),
+      videoUrl: survey.videoUrl || '',
       badge: 'Field Verified',
       verified: true,
       facing: survey.facing || 'East'
@@ -935,7 +958,7 @@ export default function AdminModal({
     }
   };
 
-  const compressImageFile = (file) => compressImageFileForWeb(file, 35000);
+  const compressImageFile = (file) => compressImageFileForWeb(file, 18000);
 
   const handleDeleteLeadPhoto = (leadId, photoIndex, e) => {
     e.preventDefault();
@@ -2966,17 +2989,36 @@ export default function AdminModal({
                                     </span>
                                   </div>
 
-                                  {survey.videoFile?.dataUrl && (
+                                  {(survey.videoFile?.dataUrl || hydratedVideos[survey.id]) ? (
                                     <div className="bg-white p-2.5 rounded-xl border border-rose-200 space-y-1.5">
                                       <div className="flex items-center justify-between text-xs text-slate-700">
-                                        <span className="font-bold truncate">{survey.videoFile.name}</span>
-                                        <span className="text-[10px] text-slate-400 font-mono">({survey.videoFile.size})</span>
+                                        <span className="font-bold truncate">{survey.videoFile?.name || 'Walkthrough Video'}</span>
+                                        <span className="text-[10px] text-slate-400 font-mono">({survey.videoFile?.size || ''})</span>
                                       </div>
                                       <video 
-                                        src={survey.videoFile.dataUrl} 
+                                        src={survey.videoFile?.dataUrl || hydratedVideos[survey.id]} 
                                         controls 
+                                        playsInline
                                         className="w-full max-h-56 rounded-lg bg-black object-contain shadow-inner"
                                       />
+                                    </div>
+                                  ) : survey.videoFile && (
+                                    <div className="bg-white p-2.5 rounded-xl border border-rose-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+                                      <div>
+                                        <div className="font-bold">{survey.videoFile.name} <span className="text-slate-400 font-mono">({survey.videoFile.size})</span></div>
+                                        <div className="text-[11px] text-slate-500">Executive ({survey.surveyorName || 'Field Staff'}) ke phone par saved hai — WhatsApp par mangwa sakte hain.</div>
+                                      </div>
+                                      {(survey.surveyorPhone || cleanPhone) && (
+                                        <a
+                                          href={`https://wa.me/${(survey.surveyorPhone || cleanPhone).replace(/[^0-9]/g, '').length === 10 ? '91' + (survey.surveyorPhone || cleanPhone).replace(/[^0-9]/g, '') : (survey.surveyorPhone || cleanPhone).replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Please send walkthrough video (${survey.videoFile.name}) for ${survey.title || survey.locality} (${survey.id}).`)}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+                                        >
+                                          <MessageCircle className="w-3.5 h-3.5" />
+                                          <span>Get Video on WhatsApp</span>
+                                        </a>
+                                      )}
                                     </div>
                                   )}
 
@@ -3500,12 +3542,25 @@ export default function AdminModal({
                                       <span className="font-bold text-slate-800 truncate">{lead.videoFile.name}</span>
                                       <span className="text-[10px] text-slate-500 font-medium">{lead.videoFile.size}</span>
                                     </div>
-                                    {lead.videoFile.dataUrl && (
+                                    {(lead.videoFile.dataUrl || hydratedVideos[lead.id]) ? (
                                       <video 
-                                        src={lead.videoFile.dataUrl} 
+                                        src={lead.videoFile.dataUrl || hydratedVideos[lead.id]} 
                                         controls 
+                                        playsInline
                                         className="w-full max-h-48 rounded-lg bg-black object-contain shadow-inner"
                                       />
+                                    ) : (
+                                      <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+                                        <span>Customer phone par saved hai — WhatsApp par mangwa sakte hain.</span>
+                                        <a
+                                          href={`https://wa.me/${cleanLeadPhone}?text=${encodeURIComponent(`Hello ${lead.name}, please send the walkthrough video (${lead.videoFile.name}) for your property in ${lead.locality}.`)}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-emerald-700 font-bold hover:underline"
+                                        >
+                                          Request on WhatsApp →
+                                        </a>
+                                      </div>
                                     )}
                                   </div>
                                 )}

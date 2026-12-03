@@ -33,7 +33,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
-import { addLead, getLeads, getProperties, pushCloudData, syncCloudData, compressImageFileForWeb, formatIndianPriceLabel, computeSqftFromArea } from '../utils/storage';
+import { addLead, getLeads, getProperties, pushCloudData, syncCloudData, formatIndianPriceLabel, computeSqftFromArea } from '../utils/storage';
 import { exportAllDataToExcel } from '../utils/excelExport';
 import { sendFieldSurveyNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
@@ -210,14 +210,10 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
   const [availableFrom, setAvailableFrom] = useState('Immediately Available');
   const [notes, setNotes] = useState('');
 
-  // Photos (up to 12)
+  // Photos (up to 15) & Video Walkthrough
   const [uploadedImages, setUploadedImages] = useState([]);
-  const [isUploading, setIsUploading] = useState(false);
-
-  // Video Walkthrough (File & Link)
-  const [videoFile, setVideoFile] = useState(null); // { name, size, dataUrl }
+  const [videoFile, setVideoFile] = useState(null); // { name, size, previewUrl, dataUrl }
   const [videoUrl, setVideoUrl] = useState(''); // YouTube / Drive / Reel link
-  const [isVideoUploading, setIsVideoUploading] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -255,59 +251,6 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
-  };
-
-  // Image Upload & Compression
-  const handlePhotoUpload = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-
-    setIsUploading(true);
-    const newImages = [];
-
-    for (const file of files) {
-      if (uploadedImages.length + newImages.length >= 12) break;
-      const compressed = await compressImageFileForWeb(file, 35000);
-      if (compressed) {
-        newImages.push(compressed);
-      }
-    }
-
-    setUploadedImages((prev) => [...prev, ...newImages]);
-    setIsUploading(false);
-    e.target.value = '';
-  };
-
-  const handleRemovePhoto = (idx) => {
-    setUploadedImages((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  // Video Upload Handler
-  const handleVideoUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 25 * 1024 * 1024) {
-      alert("Video file size exceeds 25MB. Please record a shorter walkthrough clip (30-60 seconds) or provide a Google Drive / YouTube link below.");
-      return;
-    }
-
-    setIsVideoUploading(true);
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setVideoFile({
-        name: file.name,
-        size: (file.size / (1024 * 1024)).toFixed(1) + ' MB',
-        dataUrl: reader.result
-      });
-      setIsVideoUploading(false);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
-
-  const handleRemoveVideo = () => {
-    setVideoFile(null);
   };
 
   // Submit Survey
@@ -399,7 +342,9 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
       availableFrom,
       notes: notes.trim(),
       images: uploadedImages,
-      videoFile,
+      videoFile: videoFile
+        ? { name: videoFile.name, size: videoFile.size, dataUrl: videoFile.dataUrl || '' }
+        : null,
       videoUrl: videoUrl.trim(),
       gpsCoordinates: gpsLocation,
       googleMapsUrl,

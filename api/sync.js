@@ -80,13 +80,17 @@ function mergeLeads(existingLeads = [], incomingLeads = [], deletedIdsSet = new 
     } else {
       const prevTime = new Date(prev.updatedAt || prev.createdAt || 0).getTime();
       const incTime = new Date(item.updatedAt || item.createdAt || 0).getTime();
-      // Merge while letting newer update win, and preserve non-empty media
+      // Merge while letting newer update win, and preserve non-empty media & detailed fields
       const newer = incTime >= prevTime ? { ...prev, ...item } : { ...item, ...prev };
-      if ((!newer.images || newer.images.length === 0) && prev.images && prev.images.length > 0) {
-        newer.images = prev.images;
+      const older = incTime >= prevTime ? prev : item;
+      if ((!newer.images || newer.images.length === 0) && older.images && older.images.length > 0) {
+        newer.images = older.images;
       }
-      if (!newer.videoFile && prev.videoFile) {
-        newer.videoFile = prev.videoFile;
+      if (!newer.videoFile && older.videoFile) {
+        newer.videoFile = older.videoFile;
+      }
+      if (!newer.videoUrl && older.videoUrl) {
+        newer.videoUrl = older.videoUrl;
       }
       map.set(item.id, newer);
     }
@@ -208,16 +212,71 @@ export default async function handler(req, res) {
         updatedAt: new Date().toISOString()
       };
 
-      // Enforce ExtendsClass 100KB bin limit safely
-      let payloadStr = JSON.stringify(mergedPayload);
-      if (payloadStr.length > 85000) {
-        mergedPayload.leads = mergedLeads.map(l => ({ ...l, images: [] }));
-        payloadStr = JSON.stringify(mergedPayload);
-      }
-      if (payloadStr.length > 85000) {
-        mergedPayload.leads = mergedPayload.leads.slice(0, 20);
-        payloadStr = JSON.stringify(mergedPayload);
-      }
+      // Strip any oversized inline video dataUrl before persisting
+      mergedPayload.leads = mergedPayload.leads.map(l => {
+        if (l?.videoFile?.dataUrl) {
+          return {
+            ...l,
+            videoFile: {
+              name: l.videoFile.name,
+              size: l.videoFile.size,
+              hasVideo: true,
+              mediaId: l.videoFile.mediaId || `${l.id}_video`
+            }
+          };
+        }
+        return l;
+      });
+
+      // Enforce safe ExtendsClass bin budget progressively, prioritizing pending survey photos and property covers
+      const fitPayload = (pObj, maxBytes = 62000) => {
+        let s = JSON.stringify(pObj);
+        if (s.length <= maxBytes) return s;
+
+        pObj.leads.forEach(l => {
+          if (l.surveyStatus === 'approved' || l.status === 'approved') {
+            l.images = [];
+          }
+        });
+        s = JSON.stringify(pObj);
+        if (s.length <= maxBytes) return s;
+
+        pObj.properties = pObj.properties.map(p => {
+          const cover = p.images?.[0] || p.imageUrl || '/images/properties/gurdaspur_plotted_colony.jpg';
+          return { ...p, images: cover ? [cover] : [], imageUrl: cover };
+        });
+        s = JSON.stringify(pObj);
+        if (s.length <= maxBytes) return s;
+
+        for (let cap = 2; cap >= 1; cap--) {
+          pObj.leads.forEach(l => {
+            if (Array.isArray(l.images) && l.images.length > cap) {
+              l.images = l.images.slice(0, cap);
+            }
+          });
+          s = JSON.stringify(pObj);
+          if (s.length <= maxBytes) return s;
+        }
+
+        for (let i = pObj.leads.length - 1; i >= 0; i--) {
+          if (pObj.leads[i].images?.length) {
+            pObj.leads[i].images = [];
+            s = JSON.stringify(pObj);
+            if (s.length <= maxBytes) return s;
+          }
+        }
+        for (let i = pObj.properties.length - 1; i >= 0; i--) {
+          if (pObj.properties[i].images?.length || (pObj.properties[i].imageUrl || '').startsWith('data:')) {
+            pObj.properties[i].images = [];
+            pObj.properties[i].imageUrl = '/images/properties/gurdaspur_plotted_colony.jpg';
+            s = JSON.stringify(pObj);
+            if (s.length <= maxBytes) return s;
+          }
+        }
+        return s;
+      };
+
+      const payloadStr = fitPayload(mergedPayload, 62000);
 
       const response = await fetch(PRIMARY_BIN, {
         method: 'PUT',

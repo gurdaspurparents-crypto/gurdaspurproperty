@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   Camera, 
   Upload, 
@@ -41,6 +41,17 @@ export default function PropertyMediaSection({
 }) {
   const [selectedTag, setSelectedTag] = useState('Property Front View');
   const [isCompressing, setIsCompressing] = useState(false);
+  const [isReadingVideo, setIsReadingVideo] = useState(false);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+
+  useEffect(() => {
+    return () => {
+      if (videoFile?.previewUrl && videoFile.previewUrl.startsWith('blob:')) {
+        try { URL.revokeObjectURL(videoFile.previewUrl); } catch (_) {}
+      }
+    };
+  }, [videoFile?.previewUrl]);
 
   // Filter categories relevant to property type
   const relevantCategories = PHOTO_CATEGORIES.filter(cat => {
@@ -54,8 +65,8 @@ export default function PropertyMediaSection({
     return cat !== 'Plot Boundaries' && cat !== 'Commercial Frontage';
   });
 
-  // Client-side image compression (synced to <= 35KB JPEG for cross-device cloud delivery)
-  const compressImage = (file) => compressImageFileForWeb(file, 35000);
+  // Client-side image compression (<= 18KB JPEG so multiple photos fit reliably across devices)
+  const compressImage = (file) => compressImageFileForWeb(file, 18000);
 
   const handlePhotoUpload = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -63,22 +74,39 @@ export default function PropertyMediaSection({
 
     setIsCompressing(true);
     const newItems = [];
+    let failedCount = 0;
 
-    for (const file of files) {
-      if (images.length + newItems.length >= maxImages) break;
-      const compressedDataUrl = await compressImage(file);
-      if (compressedDataUrl) {
-        newItems.push({
-          url: compressedDataUrl,
-          tag: selectedTag || 'Property Front View',
-          name: file.name
-        });
+    try {
+      const currentImages = Array.isArray(imagesRef.current) ? imagesRef.current : [];
+      for (const file of files) {
+        if (currentImages.length + newItems.length >= maxImages) break;
+        const compressedDataUrl = await compressImage(file);
+        if (compressedDataUrl) {
+          newItems.push({
+            url: compressedDataUrl,
+            tag: selectedTag || 'Property Front View',
+            name: file.name
+          });
+        } else {
+          failedCount += 1;
+        }
       }
-    }
 
-    onImagesChange([...images, ...newItems]);
-    setIsCompressing(false);
-    e.target.value = '';
+      if (newItems.length > 0) {
+        onImagesChange([...(Array.isArray(imagesRef.current) ? imagesRef.current : []), ...newItems]);
+      }
+      if (failedCount > 0 && newItems.length === 0) {
+        alert("Photo add nahi ho saki. Kripya JPG/PNG photo choose karein (iPhone me Camera > Formats > 'Most Compatible' select karein ya screenshot upload karein).");
+      } else if (failedCount > 0) {
+        alert(`${newItems.length} photo(s) add ho gayi, par ${failedCount} photo format browser ne support nahi kiya.`);
+      }
+    } catch (err) {
+      console.warn("Photo upload error:", err);
+      alert("Photo add karne me error aaya. Kripya dubara try karein.");
+    } finally {
+      setIsCompressing(false);
+      e.target.value = '';
+    }
   };
 
   const handleRemovePhoto = (index) => {
@@ -101,17 +129,39 @@ export default function PropertyMediaSection({
     if (!file) return;
 
     if (file.size > 25 * 1024 * 1024) {
-      alert("Video file size exceeds 25MB. Please upload a short walkthrough clip (30-60 seconds) or provide a YouTube / Google Drive link.");
+      alert("Video file size 25MB se zyada hai. Kripya 30-60 sec ki chhoti clip record karein ya YouTube / Google Drive link paste karein.");
+      e.target.value = '';
       return;
     }
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
+    const sizeLabel = (file.size / (1024 * 1024)).toFixed(1) + ' MB';
+    const previewUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : '';
+
+    if (previewUrl) {
       onVideoFileChange({
         name: file.name,
-        size: (file.size / (1024 * 1024)).toFixed(1) + ' MB',
-        dataUrl: reader.result
+        size: sizeLabel,
+        previewUrl,
+        dataUrl: ''
       });
+    }
+
+    setIsReadingVideo(true);
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setIsReadingVideo(false);
+      onVideoFileChange({
+        name: file.name,
+        size: sizeLabel,
+        previewUrl,
+        dataUrl: typeof reader.result === 'string' ? reader.result : ''
+      });
+    };
+    reader.onerror = () => {
+      setIsReadingVideo(false);
+      alert("Video file browser me read nahi ho saki. Kripya MP4/MOV video choose karein ya Google Drive/YouTube link paste karein.");
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -264,23 +314,34 @@ export default function PropertyMediaSection({
               </button>
             </div>
 
-            {videoFile.dataUrl && (
+            {(videoFile.previewUrl || videoFile.dataUrl) && (
               <video
-                src={videoFile.dataUrl}
+                src={videoFile.previewUrl || videoFile.dataUrl}
                 controls
+                playsInline
                 className="w-full max-h-48 rounded-lg bg-black object-contain shadow-inner"
               />
+            )}
+            {isReadingVideo && (
+              <p className="text-[11px] font-bold text-purple-700 animate-pulse">
+                Saving video locally... Please wait a moment before clicking Submit.
+              </p>
+            )}
+            {!videoUrl && (
+              <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-snug">
+                Video attached! Submit ke baad is phone par turant chalega; Owner ke dusre phone/PC par dikhane ke liye submit ke baad WhatsApp par share karein ya neeche Drive/YouTube link daalein.
+              </p>
             )}
           </div>
         ) : (
           <label className="p-3 border-2 border-dashed border-purple-300 rounded-xl bg-purple-50/50 hover:bg-purple-100/60 flex items-center justify-center gap-2 cursor-pointer transition-all">
             <Film className="w-4 h-4 text-purple-600" />
             <span className="text-xs font-bold text-purple-900">
-              Record / Upload Walkthrough Video (Max 25MB)
+              {isReadingVideo ? 'Loading Video...' : 'Record / Upload Walkthrough Video (Max 25MB)'}
             </span>
             <input
               type="file"
-              accept="video/*"
+              accept="video/*,.mp4,.mov"
               onChange={handleVideoUpload}
               className="hidden"
             />

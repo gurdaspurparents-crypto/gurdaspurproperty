@@ -1,5 +1,7 @@
 import { initialProperties } from "../data/initialProperties";
-import { saveMediaItem } from "./mediaDb";
+import { saveMediaItem, getMediaItem } from "./mediaDb";
+
+export { getMediaItem };
 
 const PROPERTIES_KEY = "gp_properties_v2";
 const LEADS_KEY = "gp_seller_leads_v1";
@@ -141,7 +143,7 @@ export const markPropertyDeleted = (propId) => {
   } catch (e) {}
 };
 
-export function compressDataUrlForCloud(dataUrl, maxLength = 35000) {
+export function compressDataUrlForCloud(dataUrl, maxLength = 22000) {
   return new Promise((resolve) => {
     if (!dataUrl || typeof dataUrl !== 'string') return resolve(null);
     if (!dataUrl.startsWith('data:image/')) return resolve(dataUrl);
@@ -152,10 +154,11 @@ export function compressDataUrlForCloud(dataUrl, maxLength = 35000) {
     img.onload = () => {
       try {
         const steps = [
-          { dim: 800, q: 0.58 },
-          { dim: 640, q: 0.45 },
-          { dim: 500, q: 0.36 },
-          { dim: 400, q: 0.30 }
+          { dim: 720, q: 0.56 },
+          { dim: 580, q: 0.45 },
+          { dim: 460, q: 0.36 },
+          { dim: 360, q: 0.28 },
+          { dim: 280, q: 0.22 }
         ];
         let best = null;
         for (const step of steps) {
@@ -179,7 +182,7 @@ export function compressDataUrlForCloud(dataUrl, maxLength = 35000) {
             return resolve(out);
           }
         }
-        resolve(best && best.length <= 45000 ? best : null);
+        resolve(best && best.length <= 36000 ? best : null);
       } catch (_) {
         resolve(null);
       }
@@ -189,22 +192,80 @@ export function compressDataUrlForCloud(dataUrl, maxLength = 35000) {
   });
 }
 
-export function compressImageFileForWeb(file, maxLength = 35000) {
+function readFileAsDataUrlFallback(file) {
   return new Promise((resolve) => {
-    if (!file) return resolve(null);
     const reader = new FileReader();
-    reader.onload = async (event) => {
-      const raw = event.target?.result;
-      if (!raw || typeof raw !== 'string') return resolve(null);
-      const compressed = await compressDataUrlForCloud(raw, maxLength);
-      if (!compressed && file.name && /\.(dng|raw|nef|cr2|arw|heic)$/i.test(file.name)) {
-        alert(`"${file.name}" format is not supported by web browsers. Please select a JPG/PNG photo or take a normal camera photo/screenshot.`);
-      }
-      resolve(compressed);
-    };
+    reader.onload = (event) => resolve(typeof event.target?.result === 'string' ? event.target.result : null);
     reader.onerror = () => resolve(null);
     reader.readAsDataURL(file);
   });
+}
+
+export async function compressImageFileForWeb(file, maxLength = 20000) {
+  if (!file) return null;
+
+  // Prefer lightweight ObjectURL decode on mobile phones to avoid multi-MB base64 memory spikes
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof document !== 'undefined') {
+    const objectUrl = URL.createObjectURL(file);
+    const compressedViaUrl = await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          URL.revokeObjectURL(objectUrl);
+          const steps = [
+            { dim: 720, q: 0.56 },
+            { dim: 580, q: 0.45 },
+            { dim: 460, q: 0.36 },
+            { dim: 360, q: 0.28 },
+            { dim: 280, q: 0.22 }
+          ];
+          let best = null;
+          for (const step of steps) {
+            const canvas = document.createElement('canvas');
+            let w = img.width;
+            let h = img.height;
+            if (w > h && w > step.dim) {
+              h = Math.round((h * step.dim) / w);
+              w = step.dim;
+            } else if (h > step.dim) {
+              w = Math.round((w * step.dim) / h);
+              h = step.dim;
+            }
+            canvas.width = Math.max(1, w);
+            canvas.height = Math.max(1, h);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const out = canvas.toDataURL('image/jpeg', step.q);
+            best = out;
+            if (out.length <= maxLength) {
+              return resolve(out);
+            }
+          }
+          resolve(best && best.length <= 36000 ? best : null);
+        } catch (_) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      };
+      img.src = objectUrl;
+    });
+
+    if (compressedViaUrl) return compressedViaUrl;
+  }
+
+  const raw = await readFileAsDataUrlFallback(file);
+  if (raw) {
+    const compressed = await compressDataUrlForCloud(raw, maxLength);
+    if (compressed) return compressed;
+  }
+
+  if (file.name && /\.(dng|raw|nef|cr2|arw|heic|heif)$/i.test(file.name)) {
+    alert(`"${file.name}" format is not supported directly by web browsers. Please select a JPG/PNG photo, change camera format to "Most Compatible", or take a screenshot.`);
+  }
+  return null;
 }
 
 export const getDeletedLeadIds = () => {
@@ -252,10 +313,13 @@ function safeSetLocalStorage(key, value) {
       try {
         const parsed = JSON.parse(value);
         if (Array.isArray(parsed)) {
-          // Keep newest 10 leads, truncate large image arrays
-          const lightLeads = parsed.slice(0, 10).map(l => ({
+          // Strip multi-MB inline video dataUrls (already stored in IndexedDB) and keep lightweight photos
+          const lightLeads = parsed.slice(0, 15).map(l => ({
             ...l,
-            images: (l.images || []).slice(0, 2)
+            videoFile: l.videoFile
+              ? { name: l.videoFile.name, size: l.videoFile.size, hasVideo: true, mediaId: l.videoFile.mediaId || `${l.id}_video` }
+              : null,
+            images: (l.images || []).slice(0, 3)
           }));
           localStorage.setItem(key, JSON.stringify(lightLeads));
           return true;
@@ -427,47 +491,101 @@ export function reconcileApprovedLeads(leadsList, propertiesList) {
   return { leads: nextLeads, changed };
 }
 
+function fitCloudPayloadToLimit(payload, maxBytes = 62000) {
+  let str = JSON.stringify(payload);
+  if (str.length <= maxBytes) return str;
+
+  // 1. Strip photos on already-approved leads first (their live property holds photos)
+  payload.leads.forEach((l) => {
+    if (l.surveyStatus === 'approved' || l.status === 'approved') {
+      l.images = [];
+    }
+  });
+  str = JSON.stringify(payload);
+  if (str.length <= maxBytes) return str;
+
+  // 2. Keep only 1 cover photo per custom property while keeping pending survey photos intact
+  payload.properties = payload.properties.map((p) => {
+    const cover = p.images?.[0] || p.imageUrl || '/images/properties/gurdaspur_plotted_colony.jpg';
+    return { ...p, images: cover ? [cover] : [], imageUrl: cover };
+  });
+  str = JSON.stringify(payload);
+  if (str.length <= maxBytes) return str;
+
+  // 3. Progressively trim pending lead extra photos (keep photo #1 for newest pending leads first)
+  for (let cap = 2; cap >= 1; cap--) {
+    payload.leads.forEach((l) => {
+      if (Array.isArray(l.images) && l.images.length > cap) {
+        l.images = l.images.slice(0, cap);
+      }
+    });
+    str = JSON.stringify(payload);
+    if (str.length <= maxBytes) return str;
+  }
+
+  // 4. Trim oldest pending lead photos, then oldest property cover photos without ever deleting properties/leads metadata
+  for (let i = payload.leads.length - 1; i >= 0; i--) {
+    if (payload.leads[i].images?.length) {
+      payload.leads[i].images = [];
+      str = JSON.stringify(payload);
+      if (str.length <= maxBytes) return str;
+    }
+  }
+  for (let i = payload.properties.length - 1; i >= 0; i--) {
+    if (payload.properties[i].images?.length || (payload.properties[i].imageUrl || '').startsWith('data:')) {
+      payload.properties[i].images = [];
+      payload.properties[i].imageUrl = '/images/properties/gurdaspur_plotted_colony.jpg';
+      str = JSON.stringify(payload);
+      if (str.length <= maxBytes) return str;
+    }
+  }
+  return str;
+}
+
 // Push leads & custom properties to cloud storage bin for cross-device sync
 export async function pushCloudData(leadsToPush, propertiesToPush) {
   try {
     const rawLeads = leadsToPush || getLeads();
     const deletedIds = getDeletedLeadIds();
     
-    // Sanitize leads to keep JSON size safely under 85KB (ExtendsClass limit: 100KB)
-    const sanitizedLeads = rawLeads
-      .filter(l => l && !deletedIds.includes(l.id) && l.id !== 'LEAD-123456' && !l.name?.toLowerCase().includes('manjit singh'))
-      .slice(0, 25).map(l => {
-      const copy = { ...l };
-      
-      // Strip large video dataUrl from cloud sync (preserved in IndexedDB & local device)
-      if (copy.videoFile && copy.videoFile.dataUrl) {
-        copy.videoFile = {
-          name: copy.videoFile.name,
-          size: copy.videoFile.size,
-          hasVideo: true,
-          mediaId: copy.id + '_video'
-        };
-      }
-      
-      // Filter out heavy base64 strings so total cloud payload never exceeds quota
-      if (copy.images && Array.isArray(copy.images)) {
-        copy.images = copy.images.slice(0, 3).map(img => {
-          if (typeof img === 'string') {
-            if (!img.startsWith('data:')) return img;
-            return img.length < 42000 ? img : null;
-          } else if (img && typeof img === 'object') {
-            const url = img.url || img.dataUrl || '';
-            if (!url) return null;
-            if (url.startsWith('data:') && url.length > 42000) {
-              return { ...img, dataUrl: null, url: null, note: 'Photo on executive device' };
-            }
-            return img;
+    // Sanitize leads and compress photos cleanly so multiple photos fit inside ExtendsClass quota
+    const sanitizedLeads = await Promise.all(
+      rawLeads
+        .filter(l => l && !deletedIds.includes(l.id) && l.id !== 'LEAD-123456' && !l.name?.toLowerCase().includes('manjit singh'))
+        .slice(0, 25)
+        .map(async (l) => {
+          const copy = { ...l };
+          if (copy.videoFile) {
+            copy.videoFile = {
+              name: copy.videoFile.name,
+              size: copy.videoFile.size,
+              hasVideo: true,
+              mediaId: copy.videoFile.mediaId || (copy.id + '_video')
+            };
           }
-          return null;
-        }).filter(Boolean);
-      }
-      return copy;
-    });
+          if (copy.images && Array.isArray(copy.images)) {
+            const compressedLeadImgs = await Promise.all(
+              copy.images.slice(0, 3).map(async (img) => {
+                if (typeof img === 'string') {
+                  if (!img.startsWith('data:')) return img;
+                  return await compressDataUrlForCloud(img, 14000);
+                } else if (img && typeof img === 'object') {
+                  const rawUrl = img.url || img.dataUrl || '';
+                  if (!rawUrl) return null;
+                  const compactUrl = rawUrl.startsWith('data:image/')
+                    ? await compressDataUrlForCloud(rawUrl, 14000)
+                    : rawUrl;
+                  if (!compactUrl) return null;
+                  return { tag: img.tag || 'Property View', url: compactUrl, name: img.name || '' };
+                }
+                return null;
+              })
+            );
+            copy.images = compressedLeadImgs.filter(Boolean);
+          }
+          return copy;
+        })
+    );
 
     const allProps = propertiesToPush || getProperties();
     const rawCustomProps = allProps.filter(
@@ -476,12 +594,15 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
 
     const customProps = await Promise.all(rawCustomProps.map(async (p) => {
       const copy = { ...p };
+      if (copy.videoUrl && copy.videoUrl.startsWith('data:')) {
+        copy.videoUrl = '';
+      }
       if (copy.images && Array.isArray(copy.images)) {
         const compressedImgs = await Promise.all(
           copy.images.slice(0, 3).map(async (img) => {
             const rawUrl = typeof img === 'string' ? img : (img?.url || img?.dataUrl || '');
             if (!rawUrl) return null;
-            return await compressDataUrlForCloud(rawUrl, 32000);
+            return await compressDataUrlForCloud(rawUrl, 15000);
           })
         );
         copy.images = compressedImgs.filter(Boolean);
@@ -490,9 +611,9 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
         copy.imageUrl = copy.imageUrl.url || copy.imageUrl.dataUrl || '';
       }
       if (copy.imageUrl && copy.imageUrl.startsWith('data:image/')) {
-        copy.imageUrl = await compressDataUrlForCloud(copy.imageUrl, 32000);
+        copy.imageUrl = await compressDataUrlForCloud(copy.imageUrl, 15000);
       }
-      if (!copy.imageUrl || (copy.imageUrl.startsWith('data:') && copy.imageUrl.length > 32000)) {
+      if (!copy.imageUrl || (copy.imageUrl.startsWith('data:') && copy.imageUrl.length > 22000)) {
         copy.imageUrl = copy.images?.[0] || '/images/properties/gurdaspur_plotted_colony.jpg';
       }
       return copy;
@@ -506,20 +627,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       updatedAt: new Date().toISOString()
     };
 
-    // Strict size safeguard: if over 85KB, strip lead photos first while preserving property cover photos
-    let payloadStr = JSON.stringify(payload);
-    if (payloadStr.length > 85000) {
-      sanitizedLeads.forEach(l => { l.images = []; });
-      payload.leads = sanitizedLeads;
-      payloadStr = JSON.stringify(payload);
-    }
-    if (payloadStr.length > 85000) {
-      payload.properties = customProps.map(p => ({
-        ...p,
-        images: p.images?.slice(0, 1) || []
-      }));
-      payloadStr = JSON.stringify(payload);
-    }
+    const payloadStr = fitCloudPayloadToLimit(payload, 62000);
 
     // 1. Primary Sync: Same-origin Vercel API endpoint (performs safe server-side merge)
     let pushed = false;
@@ -537,9 +645,8 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       // Fallback to direct bin only if same-origin API is unavailable (e.g. local Vite dev)
     }
 
-    // 2. Direct Bin Fallback (only if API endpoint unreachable)
+    // 2. Direct Bin Fallback (only if API endpoint unreachable) — NEVER wipe properties or strip metadata!
     if (!pushed) {
-      // Read existing bin first to avoid overwriting other devices' entries
       let mergedFallback = payload;
       try {
         const curRes = await fetch(`${CLOUD_SYNC_BIN}?t=${Date.now()}`);
@@ -547,53 +654,35 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
           const curParsed = parseCloudJson(await curRes.text());
           if (curParsed && Array.isArray(curParsed.leads)) {
             const delSet = new Set([...deletedIds, ...(curParsed.deletedIds || [])]);
-            const map = new Map();
-            curParsed.leads.filter(l => l && l.id && !delSet.has(l.id)).forEach(l => map.set(l.id, l));
-            sanitizedLeads.filter(l => l && l.id && !delSet.has(l.id)).forEach(l => map.set(l.id, l));
+            const delPropSet = new Set([...getDeletedPropertyIds(), ...(curParsed.deletedPropertyIds || [])]);
+            const leadMap = new Map();
+            curParsed.leads.filter(l => l && l.id && !delSet.has(l.id)).forEach(l => leadMap.set(l.id, l));
+            sanitizedLeads.filter(l => l && l.id && !delSet.has(l.id)).forEach(l => leadMap.set(l.id, l));
+            const propMap = new Map();
+            (curParsed.properties || []).filter(p => p && p.id && !delPropSet.has(p.id)).forEach(p => propMap.set(p.id, p));
+            customProps.filter(p => p && p.id && !delPropSet.has(p.id)).forEach(p => propMap.set(p.id, p));
             mergedFallback = {
-              ...payload,
-              leads: Array.from(map.values()).slice(0, 35),
-              deletedIds: Array.from(delSet)
+              leads: Array.from(leadMap.values()).slice(0, 25),
+              properties: Array.from(propMap.values()).slice(0, 15),
+              deletedIds: Array.from(delSet),
+              deletedPropertyIds: Array.from(delPropSet),
+              updatedAt: new Date().toISOString()
             };
           }
         }
       } catch (_) {}
 
+      const safeFallbackStr = fitCloudPayloadToLimit(mergedFallback, 55000);
       const res = await fetch(CLOUD_SYNC_BIN, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(mergedFallback)
+        body: safeFallbackStr
       });
 
       if (res.ok) {
         pushed = true;
       } else {
         console.warn("Direct bin push status:", res.status);
-        if (res.status === 413) {
-          const miniLeads = sanitizedLeads.slice(0, 15).map(l => ({
-            id: l.id,
-            name: l.name,
-            phone: l.phone,
-            type: l.type,
-            isSurvey: l.isSurvey,
-            surveyStatus: l.surveyStatus,
-            surveyorName: l.surveyorName,
-            locality: l.locality,
-            price: l.price,
-            size: l.size,
-            category: l.category,
-            purpose: l.purpose,
-            googleMapsUrl: l.googleMapsUrl,
-            createdAt: l.createdAt,
-            updatedAt: l.updatedAt
-          }));
-          const retryRes = await fetch(CLOUD_SYNC_BIN, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ leads: miniLeads, properties: [], deletedIds, updatedAt: new Date().toISOString() })
-          });
-          if (retryRes.ok) pushed = true;
-        }
       }
     }
     return { success: pushed };
@@ -727,8 +816,16 @@ export async function syncCloudData() {
 
     const { leads: reconciledLeads, changed: hasReconciledLeads } = reconcileApprovedLeads(mergedLeads, currentProps);
 
-    // Push if local had leads/properties missing from cloud or reconciled pending leads
-    const hasUnsyncedLocalLeads = localLeads.some(l => l && l.id && !cloudLeadIds.has(l.id));
+    const cloudLeadMap = new Map(cloudLeads.map(c => [c.id, c]));
+    // Push if local had leads/properties missing from cloud or unsynced pending lead photos or reconciled pending leads
+    const hasUnsyncedLocalLeads = localLeads.some(l => {
+      if (!l || !l.id) return false;
+      const cl = cloudLeadMap.get(l.id);
+      if (!cl) return true;
+      const localHasPhoto = Array.isArray(l.images) && l.images.length > 0;
+      const cloudMissingPhoto = !Array.isArray(cl.images) || cl.images.length === 0;
+      return localHasPhoto && cloudMissingPhoto && l.surveyStatus !== 'approved';
+    });
     const hasUnsyncedLocalProps = localProps.some(p => {
       if (!p || !p.id || initialIds.has(p.id)) return false;
       const cp = cloudPropMap.get(p.id);
@@ -819,7 +916,7 @@ export const addLead = async (lead) => {
     const leads = getLeads();
     const newId = "LEAD-" + Date.now().toString().slice(-6);
 
-    // Save video in IndexedDB to prevent localStorage quota crash
+    // Save video in IndexedDB ONLY (never store multi-MB video dataUrl in localStorage)
     let sanitizedVideoFile = null;
     if (lead.videoFile) {
       if (lead.videoFile.dataUrl) {
@@ -832,8 +929,7 @@ export const addLead = async (lead) => {
         name: lead.videoFile.name,
         size: lead.videoFile.size,
         hasVideo: true,
-        mediaId: newId + '_video',
-        dataUrl: lead.videoFile.dataUrl
+        mediaId: newId + '_video'
       };
     }
 
