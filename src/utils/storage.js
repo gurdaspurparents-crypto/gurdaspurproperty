@@ -343,15 +343,29 @@ async function uploadBlobToCloud(blobOrFile, filename, contentType, onProgress) 
 
 export async function uploadImageToCloudOrDataUrl(file) {
   if (!file) return null;
-  // 1. Try high-res HD JPEG -> Vercel Blob CDN URL
-  const hdBlob = await compressImageToJpegBlob(file, 1280, 0.80);
+
+  // 1. If already a web-compatible HD image <= 3.5MB, upload original full-resolution bytes untouched to Vercel Blob CDN
+  const isDirectWebImage = /^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type || '') ||
+    /\.(jpe?g|png|webp|gif)$/i.test(file.name || '');
+  if (isDirectWebImage && file.size > 0 && file.size <= 3.5 * 1024 * 1024) {
+    const originalUrl = await uploadBlobToCloud(
+      file,
+      file.name || 'property-hd.jpg',
+      file.type || 'image/jpeg'
+    );
+    if (originalUrl) return originalUrl;
+  }
+
+  // 2. For oversized >3.5MB camera photos, resize cleanly to crisp 2K Full HD (2048px @ 93% JPEG) and upload to Vercel Blob CDN
+  const hdBlob = await compressImageToJpegBlob(file, 2048, 0.93);
   if (hdBlob) {
     const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg';
     const cloudUrl = await uploadBlobToCloud(hdBlob, baseName, 'image/jpeg');
     if (cloudUrl) return cloudUrl;
   }
-  // 2. Fallback to compact base64 JPEG (offline / local Vite dev)
-  return await compressImageFileForWeb(file, 16000);
+
+  // 3. Offline / local dev fallback
+  return await compressImageFileForWeb(file, 22000);
 }
 
 export async function uploadVideoToCloud(file, onProgress) {

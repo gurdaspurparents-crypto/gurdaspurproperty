@@ -146,8 +146,8 @@ export default function PropertyCard({
           );
         })()}
 
-        {/* Gradient Shadow */}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-black/20 to-black/30"></div>
+        {/* Bottom Gradient Shadow (keeps main photo bright & crisp) */}
+        <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent pointer-events-none"></div>
 
         {/* Badges on Top Left */}
         <div className="absolute top-3.5 left-3.5 flex flex-wrap gap-1.5 items-center z-10">

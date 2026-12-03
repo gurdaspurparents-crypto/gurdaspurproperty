@@ -2322,26 +2322,36 @@ export default function AdminModal({
                           </div>
 
                           {(propForm.images && propForm.images.length > 0) ? (
-                            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 pt-1">
-                              {propForm.images.map((img, idx) => {
-                                const imgSrc = typeof img === 'string' ? img : (img?.url || img?.dataUrl || '');
-                                return (
-                                <div key={idx} className="relative aspect-square rounded-lg overflow-hidden border border-slate-300 bg-slate-900 group shadow-xs">
-                                  <img src={imgSrc} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
-                                  <span className="absolute bottom-0.5 left-0.5 bg-black/75 text-[8px] text-white px-1 rounded font-mono">
-                                    {idx === 0 ? 'Cover' : `#${idx + 1}`}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleDeletePropFormPhoto(idx, e)}
-                                    className="absolute top-0.5 right-0.5 p-1 bg-red-600 hover:bg-red-700 text-white rounded-md cursor-pointer transition-transform hover:scale-110"
-                                    title="Delete photo"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                </div>
-                                );
-                              })}
+                            <div className="space-y-2 pt-1">
+                              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                                {propForm.images.map((img, idx) => {
+                                  const imgSrc = typeof img === 'string' ? img : (img?.url || img?.dataUrl || '');
+                                  return (
+                                  <div key={idx} className="relative aspect-square rounded-lg overflow-hidden border border-slate-300 bg-slate-900 group shadow-xs">
+                                    <img src={imgSrc} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
+                                    <span className="absolute bottom-0.5 left-0.5 bg-black/75 text-[8px] text-white px-1 rounded font-mono">
+                                      {idx === 0 ? 'Cover' : `#${idx + 1}`}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleDeletePropFormPhoto(idx, e)}
+                                      className="absolute top-0.5 right-0.5 p-1 bg-red-600 hover:bg-red-700 text-white rounded-md cursor-pointer transition-transform hover:scale-110"
+                                      title="Delete photo"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                  );
+                                })}
+                              </div>
+                              {propForm.images.some(img => {
+                                const s = typeof img === 'string' ? img : (img?.url || img?.dataUrl || '');
+                                return s.startsWith('data:image/') && s.length < 22000;
+                              }) && (
+                                <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                  HD Upgrade Tip: Yeh purani low-res photo hai — crisp Full HD quality ke liye ise delete karke "+ Add Photos from Device" se dubara upload karein.
+                                </p>
+                              )}
                             </div>
                           ) : (
                             <p className="text-[11px] text-slate-400 italic">No gallery photos uploaded yet. Click "+ Add Photos from Device" above or enter a cover URL.</p>
