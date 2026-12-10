@@ -286,6 +286,30 @@ export default function AdminModal({
     return () => { active = false; };
   }, [isOpen, leads]);
 
+  function findLinkedLeadForProperty(prop) {
+    if (!prop) return null;
+    return leads.find((l) => {
+      if (l.id === prop.sourceLeadId || l.publishedPropertyId === prop.id) return true;
+      const pPrice = Number(prop.price) || 0;
+      const lPrice = Number(l.price) || 0;
+      const pLoc = (prop.location || '').trim().toLowerCase();
+      const lLoc = (l.locality || '').trim().toLowerCase();
+      const sameLoc = Boolean(pLoc && pLoc === lLoc);
+      if (pPrice > 0 && pPrice === lPrice && sameLoc) {
+        return true;
+      }
+      const sub = (l.subArea || '').trim().toLowerCase();
+      const city = (prop.cityArea || '').trim().toLowerCase();
+      if (sub.length >= 4 && city.includes(sub) && sameLoc) {
+        if ((l.frontWidth && prop.frontWidth && l.frontWidth === prop.frontWidth) ||
+            (l.category && prop.category && l.category.toLowerCase() === prop.category.toLowerCase())) {
+          return true;
+        }
+      }
+      return false;
+    }) || null;
+  }
+
   if (!isOpen) return null;
 
   const surveys = leads.filter(l => l.isSurvey || l.type === 'field_survey');
@@ -346,30 +370,6 @@ export default function AdminModal({
     });
     setProperties(updated);
     saveProperties(updated);
-  };
-
-  const findLinkedLeadForProperty = (prop) => {
-    if (!prop) return null;
-    return leads.find((l) => {
-      if (l.id === prop.sourceLeadId || l.publishedPropertyId === prop.id) return true;
-      const pPrice = Number(prop.price) || 0;
-      const lPrice = Number(l.price) || 0;
-      const pLoc = (prop.location || '').trim().toLowerCase();
-      const lLoc = (l.locality || '').trim().toLowerCase();
-      const sameLoc = Boolean(pLoc && pLoc === lLoc);
-      if (pPrice > 0 && pPrice === lPrice && sameLoc) {
-        return true;
-      }
-      const sub = (l.subArea || '').trim().toLowerCase();
-      const city = (prop.cityArea || '').trim().toLowerCase();
-      if (sub.length >= 4 && city.includes(sub) && sameLoc) {
-        if ((l.frontWidth && prop.frontWidth && l.frontWidth === prop.frontWidth) ||
-            (l.category && prop.category && l.category.toLowerCase() === prop.category.toLowerCase())) {
-          return true;
-        }
-      }
-      return false;
-    }) || null;
   };
 
   const handleOpenAddPropertyForm = () => {
