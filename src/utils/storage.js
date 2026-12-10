@@ -583,7 +583,7 @@ export function reconcileApprovedLeads(leadsList, propertiesList) {
     const leadCreatedMs = new Date(lead.createdAt || 0).getTime();
 
     const matchedProp = customProps.find((p) => {
-      if (p.sourceLeadId && p.sourceLeadId === lead.id) return true;
+      if (p.sourceLeadId) return p.sourceLeadId === lead.id;
       if (leadPrice <= 0 || Number(p.price) !== leadPrice) return false;
       if (!leadLoc || (p.location || '').trim().toLowerCase() !== leadLoc) return false;
       if (leadCat && (p.category || '').trim().toLowerCase() !== leadCat) return false;

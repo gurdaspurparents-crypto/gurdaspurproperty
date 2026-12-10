@@ -288,8 +288,14 @@ export default function AdminModal({
 
   function findLinkedLeadForProperty(prop) {
     if (!prop) return null;
+    const exactMatch = leads.find(
+      (l) => l.id === prop.sourceLeadId || l.publishedPropertyId === prop.id
+    );
+    if (exactMatch) return exactMatch;
+    if (prop.sourceLeadId) return null;
+
     return leads.find((l) => {
-      if (l.id === prop.sourceLeadId || l.publishedPropertyId === prop.id) return true;
+      if (l.publishedPropertyId && l.publishedPropertyId !== prop.id) return false;
       const pPrice = Number(prop.price) || 0;
       const lPrice = Number(l.price) || 0;
       const pLoc = (prop.location || '').trim().toLowerCase();
