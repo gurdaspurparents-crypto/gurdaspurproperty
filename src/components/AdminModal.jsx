@@ -167,6 +167,7 @@ export default function AdminModal({
   const [isUploadingPropPhotos, setIsUploadingPropPhotos] = useState(false);
   const [isUploadingPropVideo, setIsUploadingPropVideo] = useState(false);
   const [propVideoProgress, setPropVideoProgress] = useState(0);
+  const [isPublishingMissing, setIsPublishingMissing] = useState(false);
 
   // Quick Manual / Email Import State
   const [showImportModal, setShowImportModal] = useState(false);
@@ -291,6 +292,21 @@ export default function AdminModal({
   const webLeads = leads.filter(l => !l.isSurvey && l.type !== 'field_survey');
   const pendingSurveysCount = surveys.filter(s => s.surveyStatus !== 'approved' && s.status !== 'approved').length;
   const pendingLeadsCount = webLeads.filter(l => l.surveyStatus !== 'approved' && l.status !== 'approved').length;
+
+  const publishedLeadIdsSet = new Set();
+  properties.forEach((p) => {
+    if (p?.sourceLeadId) publishedLeadIdsSet.add(p.sourceLeadId);
+    const linked = findLinkedLeadForProperty(p);
+    if (linked?.id) publishedLeadIdsSet.add(linked.id);
+  });
+  leads.forEach((l) => {
+    if (l?.publishedPropertyId && properties.some((p) => p.id === l.publishedPropertyId)) {
+      publishedLeadIdsSet.add(l.id);
+    }
+  });
+  const unpublishedApprovedLeads = leads.filter(
+    (l) => (l.surveyStatus === 'approved' || l.status === 'approved') && !publishedLeadIdsSet.has(l.id)
+  );
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -534,10 +550,10 @@ export default function AdminModal({
     setShowPropertyForm(true);
   };
 
-  const handleApproveSurveyLead = async (survey) => {
+  const buildPropertyFromLead = (survey, usedIdsSet = new Set(), isCustomerSubmission = false) => {
     const priceNum = parseFloat(survey.price) || 0;
     const isRent = survey.purpose === 'rent';
-    const cat = survey.category || 'room';
+    const cat = survey.category || (isCustomerSubmission ? 'plot' : 'room');
     const resolvedUnit = cat === 'room'
       ? (survey.unit || 'Room Set')
       : (survey.unit && survey.unit !== 'Room Set'
@@ -553,17 +569,19 @@ export default function AdminModal({
     const sizeHasUnit = /marla|kanal|gaj|acre|sq|room|bhk|yard|ft/i.test(String(sizeStr));
     const displaySize = sizeHasUnit ? String(sizeStr) : `${sizeStr} ${resolvedUnit}`.trim();
     const numericSize = parseFloat(sizeStr) || 0;
-    const computedSqft = parseFloat(survey.coveredArea) || (
+    const computedSqft = parseFloat(survey.coveredArea) || Number(survey.sqft) || (
       numericSize > 0
         ? Math.round(numericSize * (resolvedUnit === 'Kanal' ? 5445 : resolvedUnit === 'Marla' ? 225 : resolvedUnit === 'Sq. Yard' || resolvedUnit === 'Gaj' ? 9 : resolvedUnit === 'Acre' ? 43560 : 1))
         : (cat === 'room' ? 375 : 2250)
     );
 
-    const newId = `GP-${Math.floor(100 + Math.random() * 900)}`;
+    let newId = `GP-${Math.floor(100 + Math.random() * 900)}`;
+    while (usedIdsSet.has(newId) || properties.some(p => p.id === newId)) {
+      newId = `GP-${Math.floor(100 + Math.random() * 900)}`;
+    }
+    usedIdsSet.add(newId);
 
-    const defaultCover = cat === 'room'
-      ? '/images/properties/gurdaspur_real_kothi.jpg'
-      : cat === 'kothi'
+    const defaultCover = cat === 'room' || cat === 'kothi'
       ? '/images/properties/gurdaspur_real_kothi.jpg'
       : cat === 'commercial'
       ? '/images/properties/gurdaspur_commercial_sco.jpg'
@@ -571,17 +589,17 @@ export default function AdminModal({
       ? '/images/properties/punjab_tubewell_farm.jpg'
       : '/images/properties/gurdaspur_plotted_colony.jpg';
 
-    const validSurveyImages = (survey.images || [])
+    const validImages = (survey.images || [])
       .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
       .filter(Boolean);
-    const images = validSurveyImages.length > 0 ? validSurveyImages : [defaultCover];
+    const images = validImages.length > 0 ? validImages : [defaultCover];
 
     const catLabel = cat === 'commercial' ? 'Commercial Shop / SCO' : cat === 'plot' ? 'Residential Plot' : cat === 'kothi' ? 'Kothi / House' : cat === 'land' ? 'Agricultural Land' : 'Room Set';
     const propTitle = (survey.title && !isStaleRoomDefault && !/room set/i.test(cat !== 'room' ? survey.title : ''))
       ? survey.title
-      : `${displaySize} ${catLabel} for ${isRent ? 'Rent' : 'Sale'} in ${survey.locality}`;
+      : `${displaySize} ${catLabel} for ${isRent ? 'Rent' : 'Sale'} in ${survey.locality || 'Gurdaspur'}`;
 
-    let desc = `${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${survey.locality}, Gurdaspur. `;
+    let desc = `${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${survey.locality || 'Gurdaspur'}, Gurdaspur. `;
     if (survey.subArea) desc += `Location / Landmark: ${survey.subArea}. `;
     if (isRent) {
       if (survey.electricityMeter) desc += `Electricity: ${survey.electricityMeter}. `;
@@ -591,17 +609,22 @@ export default function AdminModal({
       if (survey.securityDeposit) desc += `Security Deposit: ${survey.securityDeposit}. `;
     }
     if (survey.notes) desc += `${survey.notes}. `;
-    desc += `Verified on-site visit by Gurdaspur Property field team. Direct deal, zero hidden brokerage.`;
+    desc += isCustomerSubmission
+      ? `Clear title verified with Punjab revenue records. Direct deals handled via Travelx Gurdaspur Property Consultants.`
+      : `Verified on-site visit by Gurdaspur Property field team. Direct deal, zero hidden brokerage.`;
 
-    const amenities = [
-      survey.parking || 'Parking Available',
-      survey.waterSupply || 'Water Supply',
-      survey.electricityMeter || 'Electricity Connection',
-      'Verified Physical GPS Visit',
-      'Direct Landlord Deal'
-    ].filter(Boolean);
+    const amenities = survey.amenities
+      ? (Array.isArray(survey.amenities) ? survey.amenities : String(survey.amenities).split(',').map(a => a.trim()).filter(Boolean))
+      : [
+          survey.parking || 'Parking Available',
+          survey.waterSupply || 'Water Supply',
+          survey.electricityMeter || 'Electricity Connection',
+          'Verified Physical GPS Visit',
+          'Direct Landlord Deal'
+        ].filter(Boolean);
 
-    const newProp = {
+    const nowIso = new Date().toISOString();
+    return {
       id: newId,
       title: propTitle,
       category: cat,
@@ -627,140 +650,122 @@ export default function AdminModal({
       floorNumber: survey.floorNumber || '',
       parking: survey.parking || '',
       furnishingStatus: survey.furnishingStatus || '',
+      balcony: survey.balcony || '',
+      terrace: survey.terrace || '',
+      lift: survey.lift || '',
+      propertyCondition: survey.propertyCondition || '',
+      waterSupply: survey.waterSupply || '',
+      electricity: survey.electricity || '',
+      sewerage: survey.sewerage || '',
+      boundaryWall: survey.boundaryWall || '',
       roadWidth: survey.roadWidth || '30 Feet Wide Road',
       isCorner: !!survey.isCorner,
       gatedSociety: !!survey.gatedSociety,
       documents: survey.documents || null,
       nearbyFacilities: survey.nearbyFacilities || [],
       location: survey.locality || 'Tibri Road',
-      cityArea: survey.subArea ? `${survey.subArea}, ${survey.locality}, Gurdaspur` : `${survey.locality}, Gurdaspur`,
+      cityArea: survey.subArea ? `${survey.subArea}, ${survey.locality || 'Gurdaspur'}, Gurdaspur` : `${survey.locality || 'Gurdaspur'}, Gurdaspur`,
       ownerName: survey.name || '',
       ownerPhone: survey.phone || '',
       privateAddress: survey.exactLocation || '',
       surveyorName: survey.surveyorName || '',
       surveyorPhone: survey.surveyorPhone || '',
       description: desc,
-      amenities: amenities,
+      amenities,
       imageUrl: images[0],
-      images: images,
+      images,
       videoUrl: survey.videoUrl || survey.videoFile?.url || '',
-      badge: 'Field Verified',
+      badge: isCustomerSubmission ? 'Owner Verified' : 'Field Verified',
       verified: true,
       facing: survey.facing || 'East',
       status: 'available',
       sourceLeadId: survey.id,
-      dateAdded: new Date().toISOString().split('T')[0],
-      updatedAt: new Date().toISOString()
+      dateAdded: nowIso.split('T')[0],
+      updatedAt: nowIso
     };
+  };
 
-    const updatedLeads = updateLead(survey.id, { surveyStatus: 'approved', status: 'approved', publishedPropertyId: newId }, true);
+  const handleApproveSurveyLead = async (survey) => {
+    const newProp = buildPropertyFromLead(survey, new Set(), false);
+    const updatedLeads = updateLead(survey.id, { surveyStatus: 'approved', status: 'approved', publishedPropertyId: newProp.id }, true);
     setLeads(updatedLeads);
 
     const updatedProps = [newProp, ...properties];
     setProperties(updatedProps);
     await saveProperties(updatedProps, true);
-    await pushCloudData(updatedLeads, updatedProps);
+    const res = await pushCloudData(updatedLeads, updatedProps);
 
-    alert(`✅ Survey Approved & Published Successfully!\n\nListing ID: ${newId}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`);
+    alert(
+      res?.success
+        ? `✅ Survey Published Live!\n\nListing ID: ${newProp.id}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`
+        : `✅ Saved locally (${newProp.id}). Click 'Sync Cloud' if offline.`
+    );
   };
 
   const handleApproveCustomerSubmission = async (lead) => {
-    const isRent = lead.purpose === 'rent';
-    const priceNum = parseFloat(lead.price) || 0;
-    const sizeStr = lead.size || (lead.category === 'room' ? '1 Room Set' : '10 Marla');
-    const newId = `GP-${Math.floor(100 + Math.random() * 900)}`;
-
-    const defaultCover = lead.category === 'kothi' 
-      ? '/images/properties/gurdaspur_real_kothi.jpg'
-      : lead.category === 'commercial'
-      ? '/images/properties/gurdaspur_commercial_sco.jpg'
-      : lead.category === 'land'
-      ? '/images/properties/punjab_tubewell_farm.jpg'
-      : '/images/properties/gurdaspur_plotted_colony.jpg';
-
-    const validLeadImages = (lead.images || [])
-      .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
-      .filter(Boolean);
-    const images = validLeadImages.length > 0 ? validLeadImages : [defaultCover];
-
-    let desc = lead.notes || `${sizeStr} available for ${isRent ? 'immediate rent' : 'sale'} in ${lead.locality}, Gurdaspur. Clear title verified with Punjab revenue records. Direct deals handled via Travelx Gurdaspur Property Consultants.`;
-
-    const newProp = {
-      id: newId,
-      title: lead.title || `${sizeStr} ${lead.category} in ${lead.locality}`,
-      category: lead.category || 'plot',
-      purpose: lead.purpose || 'buy',
-      price: priceNum,
-      pricePerUnit: isRent
-        ? `₹${priceNum.toLocaleString('en-IN')}/month`
-        : (priceNum >= 10000000 ? `₹${(priceNum / 10000000).toFixed(2)} Cr` : `₹${(priceNum / 100000).toFixed(2)} Lakh`),
-      size: lead.size || sizeStr,
-      unit: lead.unit || (lead.category === 'land' ? 'Kanal' : 'Marla'),
-      sqft: lead.sqft || (parseFloat(lead.size) || 10) * (lead.unit === 'Kanal' ? 5445 : 225),
-      frontWidth: lead.frontWidth || '',
-      depth: lead.depth || '',
-      dimensions: lead.dimensions || '',
-      coveredArea: lead.coveredArea || '',
-      openArea: lead.openArea || '',
-      bedrooms: lead.bedrooms || '',
-      bathrooms: lead.bathrooms || '',
-      kitchen: lead.kitchen || '',
-      drawingRoom: lead.drawingRoom || '',
-      diningRoom: lead.diningRoom || '',
-      floors: lead.floors || '',
-      floorNumber: lead.floorNumber || '',
-      parking: lead.parking || '',
-      furnishingStatus: lead.furnishingStatus || '',
-      balcony: lead.balcony || '',
-      terrace: lead.terrace || '',
-      lift: lead.lift || '',
-      propertyCondition: lead.propertyCondition || '',
-      waterSupply: lead.waterSupply || '',
-      electricity: lead.electricity || '',
-      sewerage: lead.sewerage || '',
-      boundaryWall: lead.boundaryWall || '',
-      gatedSociety: !!lead.gatedSociety,
-      isCorner: !!lead.isCorner,
-      documents: lead.documents || null,
-      nearbyFacilities: lead.nearbyFacilities || [],
-      location: lead.locality || 'Tibri Road',
-      cityArea: lead.subArea ? `${lead.subArea}, ${lead.locality}, Gurdaspur` : `${lead.locality}, Gurdaspur`,
-      ownerName: lead.name || '',
-      ownerPhone: lead.phone || '',
-      privateAddress: lead.exactLocation || '',
-      surveyorName: lead.surveyorName || '',
-      surveyorPhone: lead.surveyorPhone || '',
-      description: desc,
-      amenities: lead.amenities ? (Array.isArray(lead.amenities) ? lead.amenities : lead.amenities.split(',').map(a => a.trim())) : ['Verified Title', 'Direct Deal', 'Tehsil Registry Ready'],
-      imageUrl: images[0],
-      images: images,
-      videoUrl: lead.videoUrl || lead.videoFile?.url || '',
-      badge: 'Owner Verified',
-      verified: true,
-      facing: lead.facing || 'East',
-      status: 'available',
-      sourceLeadId: lead.id,
-      dateAdded: new Date().toISOString().split('T')[0],
-      updatedAt: new Date().toISOString()
-    };
-
-    const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved', publishedPropertyId: newId }, true);
+    const newProp = buildPropertyFromLead(lead, new Set(), true);
+    const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved', publishedPropertyId: newProp.id }, true);
     setLeads(updatedLeads);
 
     const updatedProps = [newProp, ...properties];
     setProperties(updatedProps);
     await saveProperties(updatedProps, true);
-    await pushCloudData(updatedLeads, updatedProps);
+    const res = await pushCloudData(updatedLeads, updatedProps);
 
-    alert(`✅ Customer Property Approved & Published!\n\nListing ID: ${newId}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`);
+    alert(
+      res?.success
+        ? `✅ Customer Property Published Live!\n\nListing ID: ${newProp.id}\n"${newProp.title}" is now LIVE on www.gurdaspurproperty.in!`
+        : `✅ Saved locally (${newProp.id}). Click 'Sync Cloud' if offline.`
+    );
+  };
+
+  const handlePublishAllApprovedMissing = async (missingList) => {
+    if (!Array.isArray(missingList) || missingList.length === 0) return;
+    setIsPublishingMissing(true);
+    try {
+      const usedIds = new Set();
+      const newProps = [];
+      let workingLeads = getLeads();
+      const nowIso = new Date().toISOString();
+
+      for (const item of missingList) {
+        const isCustomer = !item.isSurvey && item.type !== 'field_survey';
+        const prop = buildPropertyFromLead(item, usedIds, isCustomer);
+        newProps.push(prop);
+        workingLeads = workingLeads.map((l) =>
+          l.id === item.id
+            ? { ...l, surveyStatus: 'approved', status: 'approved', publishedPropertyId: prop.id, updatedAt: nowIso }
+            : l
+        );
+      }
+
+      localStorage.setItem('gp_seller_leads_v1', JSON.stringify(workingLeads));
+      setLeads(workingLeads);
+
+      const updatedProps = [...newProps, ...properties];
+      setProperties(updatedProps);
+      await saveProperties(updatedProps, true);
+      const syncRes = await pushCloudData(workingLeads, updatedProps);
+
+      if (syncRes?.success) {
+        alert(`✅ ${newProps.length} Properties Website par Publish aur Cloud Sync ho gayi hain!\n\nTotal Live Website Listings: ${updatedProps.length}`);
+      } else {
+        alert(`⚠️ ${newProps.length} properties locally publish hui hain; online hone par 'Sync Cloud' dabaein.`);
+      }
+    } finally {
+      setIsPublishingMissing(false);
+    }
   };
 
   const handleMarkLeadApprovedOnly = async (lead) => {
+    if (!window.confirm(`Kya aap "${lead.title || lead.size || lead.id}" ko bina Website par post kiye sirf Pending list se hatana chahte hain?\n\n(Agar aap isse Website par dikhana chahte hain to Cancel dabakar "Approve & Publish Live" click karein.)`)) {
+      return;
+    }
     const updatedLeads = updateLead(lead.id, { surveyStatus: 'approved', status: 'approved' }, true);
     setLeads(updatedLeads);
     const syncRes = await pushCloudData(updatedLeads, properties);
     if (syncRes?.success) {
-      alert(`✅ Marked "${lead.title || lead.size || lead.id}" as Approved & Live!`);
+      alert(`✅ Marked "${lead.title || lead.size || lead.id}" as Approved (not published to website).`);
     } else {
       alert("⚠️ Marked approved locally; click 'Sync Cloud Surveys' when online.");
     }
@@ -1330,6 +1335,41 @@ export default function AdminModal({
             </ErrorBoundary>
           ) : (
             <div>
+              {/* Approved-But-Not-Yet-Published Banner */}
+              {unpublishedApprovedLeads.length > 0 && (
+                <div className="mb-4 bg-gradient-to-r from-blue-600/15 via-indigo-500/10 to-emerald-500/15 border-2 border-blue-500 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md animate-in fade-in">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black text-lg shrink-0 shadow-sm">
+                      🚀
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-black text-blue-950 uppercase tracking-wide flex flex-wrap items-center gap-2">
+                        <span>{unpublishedApprovedLeads.length} Approved {unpublishedApprovedLeads.length === 1 ? 'Survey' : 'Surveys/Leads'} Website Par Publish Nahi Hue Hain</span>
+                        <span className="bg-blue-600 text-white text-[10px] px-2 py-0.5 rounded-full font-black">
+                          NOT LIVE ON WEBSITE
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-slate-700 mt-0.5">
+                        Yeh sirf Approved mark hue the, website listings me add nahi hue. Ek click me sabhi ko Live Website par publish karein:
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isPublishingMissing}
+                    onClick={() => handlePublishAllApprovedMissing(unpublishedApprovedLeads)}
+                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all shrink-0 cursor-pointer flex items-center gap-1.5 hover:scale-[1.02] disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {isPublishingMissing
+                        ? 'Publishing...'
+                        : `Publish All (${unpublishedApprovedLeads.length}) to Website Now`}
+                    </span>
+                  </button>
+                </div>
+              )}
+
               {/* Executive Field Surveys Alert Banner */}
               {pendingSurveysCount > 0 && activeTab !== 'surveys' && (
                 <div className="mb-5 bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/15 border-2 border-amber-400 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md animate-in fade-in">
@@ -1512,7 +1552,10 @@ export default function AdminModal({
                     executiveName: l.surveyorName || '',
                     dateStr: l.updatedAt || l.createdAt || '',
                     isPending: !isApproved,
-                    statusLabel: isApproved ? 'Approved & Live' : 'Pending Approval',
+                    isPublished: publishedLeadIdsSet.has(l.id),
+                    statusLabel: isApproved
+                      ? (publishedLeadIdsSet.has(l.id) ? 'Approved & Live' : 'Approved (Not Live)')
+                      : 'Pending Approval',
                     raw: l
                   };
                 });
@@ -1889,10 +1932,12 @@ export default function AdminModal({
                                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
                                             row.isPending
                                               ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                              : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                              : row.isPublished
+                                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                              : 'bg-blue-100 text-blue-900 border border-blue-300'
                                           }`}
                                         >
-                                          {row.isPending ? 'Pending Approval' : 'Approved'}
+                                          {row.isPending ? 'Pending Approval' : row.isPublished ? 'Approved & Live' : 'Approved (Not Live)'}
                                         </span>
                                       )}
                                     </td>
@@ -1928,7 +1973,7 @@ export default function AdminModal({
                                           </>
                                         ) : (
                                           <>
-                                            {row.isPending && (
+                                            {(row.isPending || !publishedLeadIdsSet.has(row.id)) && (
                                               <>
                                                 <button
                                                   type="button"
@@ -1938,9 +1983,9 @@ export default function AdminModal({
                                                       : handleApproveCustomerSubmission(row.raw)
                                                   }
                                                   className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
-                                                  title="Approve & Publish Live"
+                                                  title="Publish to Live Website"
                                                 >
-                                                  Approve
+                                                  {row.isPending ? 'Approve & Publish' : 'Publish to Website'}
                                                 </button>
                                                 <button
                                                   type="button"
@@ -1954,14 +1999,16 @@ export default function AdminModal({
                                                 >
                                                   Customize
                                                 </button>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleMarkLeadApprovedOnly(row.raw)}
-                                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 border border-slate-200 text-[10px] font-bold cursor-pointer"
-                                                  title="Mark Approved without creating duplicate property"
-                                                >
-                                                  Mark OK
-                                                </button>
+                                                {row.isPending && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleMarkLeadApprovedOnly(row.raw)}
+                                                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-600 border border-slate-200 text-[10px] font-semibold cursor-pointer"
+                                                    title="Hide from Pending without publishing to website"
+                                                  >
+                                                    Hide
+                                                  </button>
+                                                )}
                                               </>
                                             )}
                                             <button
@@ -3177,7 +3224,7 @@ export default function AdminModal({
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-2">
-                                  {!isApproved && (
+                                  {(!isApproved || !publishedLeadIdsSet.has(survey.id)) && (
                                     <>
                                       <button
                                         type="button"
@@ -3185,7 +3232,7 @@ export default function AdminModal({
                                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md shadow-emerald-600/30 cursor-pointer transition-all hover:scale-[1.02]"
                                       >
                                         <CheckCircle2 className="w-3.5 h-3.5" />
-                                        <span>✓ Approve & Publish Live</span>
+                                        <span>{isApproved ? '🚀 Publish to Website Live' : '✓ Approve & Publish Live'}</span>
                                       </button>
 
                                       <button
@@ -3194,18 +3241,20 @@ export default function AdminModal({
                                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 font-bold text-xs cursor-pointer"
                                       >
                                         <Edit3 className="w-3.5 h-3.5" />
-                                        <span>Customize & Publish</span>
+                                        <span>Customize &amp; Publish</span>
                                       </button>
 
-                                      <button
-                                        type="button"
-                                        onClick={() => handleMarkLeadApprovedOnly(survey)}
-                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200 font-bold text-xs cursor-pointer"
-                                        title="Already posted? Mark approved without creating duplicate property"
-                                      >
-                                        <CheckCircle2 className="w-3.5 h-3.5" />
-                                        <span>Mark Approved</span>
-                                      </button>
+                                      {!isApproved && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleMarkLeadApprovedOnly(survey)}
+                                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-amber-50 hover:text-amber-800 border border-slate-200 font-bold text-xs cursor-pointer"
+                                          title="Hide from Pending without posting on website"
+                                        >
+                                          <CheckCircle2 className="w-3.5 h-3.5" />
+                                          <span>Hide (Don't Post)</span>
+                                        </button>
+                                      )}
                                     </>
                                   )}
 
@@ -3850,11 +3899,21 @@ export default function AdminModal({
                                   <button
                                     type="button"
                                     onClick={() => handleMarkLeadApprovedOnly(lead)}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200 font-bold text-xs transition-colors cursor-pointer"
-                                    title="Already posted? Mark approved without creating duplicate property"
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-amber-50 hover:text-amber-800 border border-slate-200 font-bold text-xs transition-colors cursor-pointer"
+                                    title="Hide from Pending without posting on website"
                                   >
                                     <CheckCircle2 className="w-3.5 h-3.5" />
-                                    <span>Mark Approved</span>
+                                    <span>Hide (Don't Post)</span>
+                                  </button>
+                                )}
+                                {isApproved && !publishedLeadIdsSet.has(lead.id) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApproveCustomerSubmission(lead)}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-md cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>🚀 Publish to Website Live</span>
                                   </button>
                                 )}
 

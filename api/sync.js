@@ -1,4 +1,7 @@
+import { put, list, del } from '@vercel/blob';
+
 const PRIMARY_BIN = "https://extendsclass.com/api/json-storage/bin/fbcbeeb";
+const DB_BLOB_PREFIX = "db/state-";
 
 function parseExtendsClassJson(rawText) {
   if (!rawText || typeof rawText !== 'string') {
@@ -40,7 +43,25 @@ function parseExtendsClassJson(rawText) {
   }
 }
 
-async function fetchCurrentCloudState() {
+async function fetchLatestBlobState() {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
+  try {
+    const { blobs } = await list({ prefix: DB_BLOB_PREFIX });
+    if (!blobs || blobs.length === 0) return null;
+    const sorted = [...blobs].sort(
+      (a, b) => new Date(b.uploadedAt || 0).getTime() - new Date(a.uploadedAt || 0).getTime()
+    );
+    const latest = sorted[0];
+    const res = await fetch(`${latest.url}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.warn("Blob state read failed:", err?.message || err);
+    return null;
+  }
+}
+
+async function fetchExtendsClassState() {
   const response = await fetch(`${PRIMARY_BIN}?t=${Date.now()}`, {
     headers: {
       'Accept': 'application/json',
@@ -53,6 +74,37 @@ async function fetchCurrentCloudState() {
   }
   const rawText = await response.text();
   return parseExtendsClassJson(rawText);
+}
+
+async function fetchCurrentCloudState() {
+  const [blobState, binState] = await Promise.all([
+    fetchLatestBlobState(),
+    fetchExtendsClassState().catch(() => null)
+  ]);
+
+  if (blobState && !binState) return blobState;
+  if (binState && !blobState) return binState;
+  if (!blobState && !binState) {
+    throw new Error('Could not load cloud state from Blob or primary bin');
+  }
+
+  // Merge both sources so nothing stored in ExtendsClass before Blob migration is ever lost
+  const deletedIdsSet = new Set([
+    ...(Array.isArray(binState.deletedIds) ? binState.deletedIds : []),
+    ...(Array.isArray(blobState.deletedIds) ? blobState.deletedIds : [])
+  ]);
+  const deletedPropIdsSet = new Set([
+    ...(Array.isArray(binState.deletedPropertyIds) ? binState.deletedPropertyIds : []),
+    ...(Array.isArray(blobState.deletedPropertyIds) ? blobState.deletedPropertyIds : [])
+  ]);
+
+  return {
+    leads: mergeLeads(binState.leads || [], blobState.leads || [], deletedIdsSet),
+    properties: mergeProperties(binState.properties || [], blobState.properties || [], deletedPropIdsSet),
+    deletedIds: Array.from(deletedIdsSet),
+    deletedPropertyIds: Array.from(deletedPropIdsSet),
+    updatedAt: blobState.updatedAt || binState.updatedAt || null
+  };
 }
 
 function mergeLeads(existingLeads = [], incomingLeads = [], deletedIdsSet = new Set()) {
@@ -98,7 +150,7 @@ function mergeLeads(existingLeads = [], incomingLeads = [], deletedIdsSet = new 
 
   return Array.from(map.values())
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
-    .slice(0, 40);
+    .slice(0, 250);
 }
 
 function mergeProperties(existingProps = [], incomingProps = [], deletedPropIdsSet = new Set()) {
@@ -129,7 +181,7 @@ function mergeProperties(existingProps = [], incomingProps = [], deletedPropIdsS
   }
   return Array.from(map.values())
     .sort((a, b) => new Date(b.updatedAt || b.dateAdded || 0) - new Date(a.updatedAt || a.dateAdded || 0))
-    .slice(0, 25);
+    .slice(0, 250);
 }
 
 export default async function handler(req, res) {
@@ -276,29 +328,71 @@ export default async function handler(req, res) {
         return s;
       };
 
-      const payloadStr = fitPayload(mergedPayload, 62000);
+      const fullJsonStr = JSON.stringify(mergedPayload);
+      let blobSaved = false;
 
-      const response = await fetch(PRIMARY_BIN, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
-        },
-        body: payloadStr
-      });
+      // 1. Primary Full-Capacity Storage: Vercel Blob (supports hundreds of properties + 15 HD photos & videos)
+      if (process.env.BLOB_READ_WRITE_TOKEN) {
+        try {
+          await put(`${DB_BLOB_PREFIX}${Date.now()}.json`, fullJsonStr, {
+            access: 'public',
+            contentType: 'application/json',
+            addRandomSuffix: true
+          });
+          blobSaved = true;
 
-      const responseText = await response.text();
+          // Keep latest 3 snapshots in Blob and clean up older ones
+          try {
+            const { blobs } = await list({ prefix: DB_BLOB_PREFIX });
+            if (Array.isArray(blobs) && blobs.length > 3) {
+              const sorted = [...blobs].sort(
+                (a, b) => new Date(b.uploadedAt || 0).getTime() - new Date(a.uploadedAt || 0).getTime()
+              );
+              const staleUrls = sorted.slice(3).map(b => b.url);
+              if (staleUrls.length > 0) await del(staleUrls);
+            }
+          } catch (_) {}
+        } catch (blobErr) {
+          console.warn("Vercel Blob state write error:", blobErr?.message || blobErr);
+        }
+      }
 
-      if (!response.ok) {
+      // 2. Mirror compact backup to ExtendsClass (using deep copy so mergedPayload isn't mutated)
+      const binCopy = JSON.parse(fullJsonStr);
+      binCopy.properties = binCopy.properties.slice(0, 25);
+      binCopy.leads = binCopy.leads.slice(0, 35);
+      const payloadStr = fitPayload(binCopy, 60000);
+
+      let binOk = false;
+      let binStatus = 0;
+      let binErrText = '';
+      try {
+        const response = await fetch(PRIMARY_BIN, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+          },
+          body: payloadStr
+        });
+        binStatus = response.status;
+        binErrText = await response.text();
+        binOk = response.ok;
+      } catch (e) {
+        binErrText = e.message;
+      }
+
+      if (!blobSaved && !binOk) {
         return res.status(502).json({
           success: false,
-          status: response.status,
-          upstreamError: responseText.slice(0, 300)
+          status: binStatus,
+          upstreamError: String(binErrText || '').slice(0, 300)
         });
       }
 
       return res.status(200).json({
         success: true,
+        storage: blobSaved ? 'blob' : 'bin',
         leadsCount: mergedPayload.leads.length,
         propertiesCount: mergedPayload.properties.length,
         timestamp: mergedPayload.updatedAt

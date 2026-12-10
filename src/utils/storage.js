@@ -669,11 +669,11 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
     const rawLeads = leadsToPush || getLeads();
     const deletedIds = getDeletedLeadIds();
     
-    // Sanitize leads and upload/preserve up to 15 photos + video URLs
+    // Sanitize leads and upload/preserve up to 15 photos + video URLs (up to 200 records cleanly)
     const sanitizedLeads = await Promise.all(
       rawLeads
         .filter(l => l && !deletedIds.includes(l.id) && l.id !== 'LEAD-123456' && !l.name?.toLowerCase().includes('manjit singh'))
-        .slice(0, 25)
+        .slice(0, 200)
         .map(async (l) => {
           const copy = { ...l };
           if (copy.videoFile) {
@@ -712,7 +712,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
     const allProps = propertiesToPush || getProperties();
     const rawCustomProps = allProps.filter(
       p => p && p.id && !initialProperties.some(ip => ip.id === p.id)
-    ).slice(0, 15);
+    ).slice(0, 200);
 
     const propImgBudget = rawCustomProps.length > 3 ? 10500 : 15000;
     const customProps = await Promise.all(rawCustomProps.map(async (p) => {
@@ -750,15 +750,15 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
       updatedAt: new Date().toISOString()
     };
 
-    const payloadStr = fitCloudPayloadToLimit(payload, 62000);
+    const fullPayloadStr = JSON.stringify(payload);
 
-    // 1. Primary Sync: Same-origin Vercel API endpoint (performs safe server-side merge)
+    // 1. Primary Sync: Same-origin Vercel API endpoint (backed by full-capacity Vercel Blob DB)
     let pushed = false;
     try {
       const apiRes = await fetch(API_SYNC_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: payloadStr
+        body: fullPayloadStr
       });
       if (apiRes.ok) {
         const json = await apiRes.json();
@@ -770,7 +770,7 @@ export async function pushCloudData(leadsToPush, propertiesToPush) {
 
     // 2. Direct Bin Fallback (only if API endpoint unreachable) — NEVER wipe properties or strip metadata!
     if (!pushed) {
-      let mergedFallback = payload;
+      let mergedFallback = JSON.parse(fullPayloadStr);
       try {
         const curRes = await fetch(`${CLOUD_SYNC_BIN}?t=${Date.now()}`);
         if (curRes.ok) {
