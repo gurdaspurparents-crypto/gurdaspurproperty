@@ -78,6 +78,7 @@ import ExecutiveIdCardKit from './ExecutiveIdCardKit';
 import PropertyParametersSection from './PropertyParametersSection';
 import PropertyDocumentsSection, { DOCUMENT_KEYS, STATUS_OPTIONS } from './PropertyDocumentsSection';
 import PropertyMediaSection from './PropertyMediaSection';
+import LocalitySelectInput from './LocalitySelectInput';
 import ErrorBoundary from './ErrorBoundary';
 
 export default function AdminModal({ 
@@ -503,7 +504,7 @@ export default function AdminModal({
       : '/images/properties/gurdaspur_plotted_colony.jpg';
 
     setPropForm({
-      title: lead.title || `${lead.size || '10 Marla'} ${lead.category === 'plot' ? 'Residential Plot' : lead.category === 'kothi' ? 'Modern Kothi' : lead.category === 'commercial' ? 'Commercial Space' : 'Land'} in ${lead.locality || 'Gurdaspur'}`,
+      title: lead.title || `${lead.size || '10 Marla'} ${lead.category === 'plot' ? 'Residential Plot' : lead.category === 'kothi' ? 'Modern Kothi' : lead.category === 'commercial' ? 'Commercial Space' : 'Land'} at ${lead.subArea || lead.locality || 'Gurdaspur'}`,
       category: lead.category || 'plot',
       purpose: lead.purpose || 'buy',
       price: priceNum,
@@ -537,14 +538,15 @@ export default function AdminModal({
       isCorner: !!lead.isCorner,
       documents: lead.documents || null,
       nearbyFacilities: lead.nearbyFacilities || [],
+      subArea: lead.subArea || '',
       location: lead.locality || 'Tibri Road',
-      cityArea: lead.subArea ? `${lead.subArea}, ${lead.locality}, Gurdaspur` : `Near ${lead.locality}, Gurdaspur`,
+      cityArea: lead.subArea ? `${lead.subArea} • ${lead.locality}, Gurdaspur` : `Near ${lead.locality}, Gurdaspur`,
       ownerName: lead.name || '',
       ownerPhone: lead.phone || '',
       privateAddress: lead.exactLocation || '',
       surveyorName: lead.surveyorName || '',
       surveyorPhone: lead.surveyorPhone || '',
-      description: lead.notes || `Prime verified ${lead.category || 'property'} located on ${lead.locality}. Road width: ${lead.roadWidth || '30 Feet'}. Clear government registry with authenticated mutation (Inteqaal). Direct deals handled via Travelx Gurdaspur Property Consultants.`,
+      description: lead.notes || `${lead.subArea ? `Location / Landmark: ${lead.subArea} • Side Area: ${lead.locality || 'Gurdaspur'}, Gurdaspur. ` : ''}Prime verified ${lead.category || 'property'} available on direct deal. Road width: ${lead.roadWidth || '30 Feet'}. Clear government registry with authenticated mutation (Inteqaal). Direct deals handled via Travelx Gurdaspur Property Consultants.`,
       amenities: `${lead.roadWidth || '30 Ft Road'}, Immediate Registry, 100% Clear Mutation (Inteqaal), Verified Title`,
       imageUrl: leadImages.length > 0 ? (typeof leadImages[0] === 'string' ? leadImages[0] : (leadImages[0]?.url || leadImages[0]?.dataUrl || defaultCover)) : defaultCover,
       images: leadImages.length > 0 ? leadImages.map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || ''))).filter(Boolean) : [defaultCover],
@@ -601,12 +603,15 @@ export default function AdminModal({
     const images = validImages.length > 0 ? validImages : [defaultCover];
 
     const catLabel = cat === 'commercial' ? 'Commercial Shop / SCO' : cat === 'plot' ? 'Residential Plot' : cat === 'kothi' ? 'Kothi / House' : cat === 'land' ? 'Agricultural Land' : 'Room Set';
+    const primaryPlace = survey.subArea || survey.locality || 'Gurdaspur';
     const propTitle = (survey.title && !isStaleRoomDefault && !/room set/i.test(cat !== 'room' ? survey.title : ''))
       ? survey.title
-      : `${displaySize} ${catLabel} for ${isRent ? 'Rent' : 'Sale'} in ${survey.locality || 'Gurdaspur'}`;
+      : `${displaySize} ${catLabel} for ${isRent ? 'Rent' : 'Sale'} at ${primaryPlace}`;
 
-    let desc = `${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${survey.locality || 'Gurdaspur'}, Gurdaspur. `;
-    if (survey.subArea) desc += `Location / Landmark: ${survey.subArea}. `;
+    const sideAreaLabel = survey.locality ? `${survey.locality}, Gurdaspur` : 'Gurdaspur';
+    let desc = survey.subArea
+      ? `Location / Landmark: ${survey.subArea} • Side Area: ${sideAreaLabel}. ${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'}. `
+      : `${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${sideAreaLabel}. `;
     if (isRent) {
       if (survey.electricityMeter) desc += `Electricity: ${survey.electricityMeter}. `;
       if (survey.waterSupply) desc += `Water Supply: ${survey.waterSupply}. `;
@@ -669,8 +674,9 @@ export default function AdminModal({
       gatedSociety: !!survey.gatedSociety,
       documents: survey.documents || null,
       nearbyFacilities: survey.nearbyFacilities || [],
+      subArea: survey.subArea || '',
       location: survey.locality || 'Tibri Road',
-      cityArea: survey.subArea ? `${survey.subArea}, ${survey.locality || 'Gurdaspur'}, Gurdaspur` : `${survey.locality || 'Gurdaspur'}, Gurdaspur`,
+      cityArea: survey.subArea ? `${survey.subArea} • ${survey.locality || 'Gurdaspur'}, Gurdaspur` : `${survey.locality || 'Gurdaspur'}, Gurdaspur`,
       ownerName: survey.name || '',
       ownerPhone: survey.phone || '',
       privateAddress: survey.exactLocation || '',
@@ -1844,9 +1850,13 @@ export default function AdminModal({
 
                                     {/* Location & Dimensions */}
                                     <td className="p-3 align-top max-w-[230px]">
-                                      <div className="font-bold text-slate-800">{row.locality}</div>
-                                      {row.subArea && (
-                                        <div className="text-[11px] text-slate-500 leading-tight mt-0.5">{row.subArea}</div>
+                                      {row.subArea ? (
+                                        <>
+                                          <div className="font-bold text-slate-800 leading-tight">{row.subArea}</div>
+                                          <div className="text-[11px] font-semibold text-emerald-700 mt-0.5">{row.locality}</div>
+                                        </>
+                                      ) : (
+                                        <div className="font-bold text-slate-800">{row.locality}</div>
                                       )}
                                       <div className="flex flex-wrap gap-1 mt-1 text-[10px]">
                                         <span className="bg-slate-100 text-slate-800 font-semibold px-1.5 py-0.5 rounded">
@@ -2108,16 +2118,15 @@ export default function AdminModal({
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Locality in Gurdaspur</label>
-                            <select
+                            <LocalitySelectInput
                               value={propForm.location}
-                              onChange={(e) => setPropForm({ ...propForm, location: e.target.value })}
-                              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
-                            >
-                              {GURDASPUR_LOCALITIES.filter(l => l !== 'All Localities').map(l => (
-                                <option key={l} value={l}>{l}</option>
-                              ))}
-                            </select>
+                              onChange={(val) => setPropForm({ ...propForm, location: val })}
+                              label="Side Area / Locality in Gurdaspur"
+                              placeholder="e.g. Kalanaur Road, Batala, Doranga"
+                              labelClassName="block text-[11px] font-bold uppercase text-slate-500"
+                              selectClassName="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
+                              inputClassName="w-full bg-emerald-50/50 border border-emerald-400 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none"
+                            />
                           </div>
                         </div>
 
@@ -2703,31 +2712,25 @@ export default function AdminModal({
                         </div>
 
                         <div>
-                          <label className="block font-bold text-slate-700 mb-1">Locality</label>
-                          <select
-                            value={importForm.locality}
-                            onChange={(e) => setImportForm({ ...importForm, locality: e.target.value })}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-xl"
-                          >
-                            <option value="Batala Road">Batala Road</option>
-                            <option value="Tibri Road">Tibri Road</option>
-                            <option value="Jail Road">Jail Road</option>
-                            <option value="Hardochhani Road">Hardochhani Road</option>
-                            <option value="Kalanaur Road">Kalanaur Road</option>
-                            <option value="Civil Lines">Civil Lines</option>
-                            <option value="Trimmu Road">Trimmu Road</option>
-                            <option value="Other Area">Other Gurdaspur Area</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block font-bold text-slate-700 mb-1">Colony / Landmark Address</label>
+                          <label className="block font-bold text-slate-700 mb-1">Location / Landmark Address</label>
                           <input
                             type="text"
-                            placeholder="e.g. Near Vishal Mega Mart"
+                            placeholder="e.g. Kalanaur Road, Near Raj Palace"
                             value={importForm.subArea}
                             onChange={(e) => setImportForm({ ...importForm, subArea: e.target.value })}
                             className="w-full p-2 bg-white border border-slate-300 rounded-xl"
+                          />
+                        </div>
+
+                        <div>
+                          <LocalitySelectInput
+                            value={importForm.locality}
+                            onChange={(val) => setImportForm({ ...importForm, locality: val })}
+                            label="Side Area / Locality"
+                            placeholder="e.g. Kalanaur Road, Batala"
+                            labelClassName="block font-bold text-slate-700"
+                            selectClassName="w-full p-2 bg-white border border-slate-300 rounded-xl"
+                            inputClassName="w-full p-2 bg-emerald-50/50 border border-emerald-400 rounded-xl focus:outline-none"
                           />
                         </div>
 
@@ -3800,24 +3803,23 @@ export default function AdminModal({
                                     />
                                   </div>
                                   <div>
-                                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Locality</label>
-                                    <select 
-                                      value={editLeadForm.locality} 
-                                      onChange={(e) => setEditLeadForm({ ...editLeadForm, locality: e.target.value })} 
-                                      className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium"
-                                    >
-                                      {GURDASPUR_LOCALITIES.filter(l => l !== 'All Localities').map(l => (
-                                        <option key={l} value={l}>{l}</option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Colony / Landmark</label>
+                                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Location / Landmark</label>
                                     <input 
                                       type="text" 
                                       value={editLeadForm.subArea} 
                                       onChange={(e) => setEditLeadForm({ ...editLeadForm, subArea: e.target.value })} 
                                       className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium" 
+                                    />
+                                  </div>
+                                  <div>
+                                    <LocalitySelectInput
+                                      value={editLeadForm.locality}
+                                      onChange={(val) => setEditLeadForm({ ...editLeadForm, locality: val })}
+                                      label="Side Area / Locality"
+                                      placeholder="e.g. Kalanaur Road, Batala"
+                                      labelClassName="block text-[10px] font-bold uppercase text-slate-500"
+                                      selectClassName="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium"
+                                      inputClassName="w-full bg-emerald-50/50 border border-emerald-400 rounded-lg px-2.5 py-1.5 text-xs font-medium focus:outline-none"
                                     />
                                   </div>
                                   <div className="sm:col-span-2">

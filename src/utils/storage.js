@@ -1198,6 +1198,85 @@ export const clearAdminSession = () => {
   }
 };
 
+export function formatPropertyLocationDisplay(property) {
+  if (!property) {
+    return {
+      landmark: '',
+      sideArea: 'Gurdaspur',
+      primaryBadgeText: 'Gurdaspur',
+      fullLocationLine: 'Gurdaspur',
+      formattedDescription: ''
+    };
+  }
+
+  const sideArea = String(property.location || '').trim();
+  const rawCityArea = String(property.cityArea || '').trim();
+  const rawDesc = String(property.description || '').trim();
+
+  // Extract explicit landmark from property.subArea, description, or cityArea
+  let landmark = String(property.subArea || '').trim();
+  if (!landmark && rawDesc) {
+    const descMatch = rawDesc.match(/Location\s*\/\s*Landmark:\s*([^.\n•]+)/i);
+    if (descMatch?.[1]) {
+      landmark = descMatch[1].trim();
+    }
+  }
+  if (!landmark && rawCityArea) {
+    const firstPart = rawCityArea.split(/[•,]/)[0]?.trim() || '';
+    const cleanedFirst = firstPart.replace(/^Near\s+/i, '').trim();
+    if (
+      cleanedFirst &&
+      cleanedFirst.toLowerCase() !== sideArea.toLowerCase() &&
+      cleanedFirst.toLowerCase() !== 'gurdaspur' &&
+      cleanedFirst.toLowerCase() !== 'all localities'
+    ) {
+      landmark = firstPart;
+    }
+  }
+
+  const hasDistinctLandmark = Boolean(
+    landmark &&
+    landmark.toLowerCase() !== sideArea.toLowerCase() &&
+    landmark.toLowerCase() !== 'gurdaspur'
+  );
+
+  const sideAreaLabel = sideArea && sideArea !== 'All Localities' ? sideArea : 'Gurdaspur';
+  const primaryBadgeText = hasDistinctLandmark
+    ? `${landmark} • ${sideAreaLabel}`
+    : sideAreaLabel;
+
+  const fullLocationLine = hasDistinctLandmark
+    ? `${landmark} • ${sideAreaLabel}, Gurdaspur`
+    : (rawCityArea || `${sideAreaLabel}, Gurdaspur`);
+
+  // Ensure Location / Landmark comes first in auto-generated descriptions
+  let formattedDescription = rawDesc;
+  if (rawDesc && hasDistinctLandmark && !/^Location\s*\/\s*Landmark:/i.test(rawDesc)) {
+    const oldPattern = /^(.+?)\s+available for\s+(immediate rent|direct sale)\s+in\s+([^.]+)\.\s*Location\s*\/\s*Landmark:\s*([^.]+)\.\s*(.*)$/i;
+    const oldMatch = rawDesc.match(oldPattern);
+    if (oldMatch) {
+      const [, titlePart, dealType, oldSideArea, oldLandmark, tail] = oldMatch;
+      const cleanTail = tail ? ` ${tail.trim()}` : '';
+      formattedDescription = `Location / Landmark: ${oldLandmark.trim()} • Side Area: ${oldSideArea.trim()}. ${titlePart.trim()} available for ${dealType}.${cleanTail}`;
+    } else if (/available for (sale|rent) in [^.]+\.\s*Near\s+/i.test(rawDesc)) {
+      const shortMatch = rawDesc.match(/^(.+?)\s+available for\s+(sale|rent)\s+in\s+([^.]+)\.\s*Near\s+([^.]+)\.\s*(.*)$/i);
+      if (shortMatch) {
+        const [, sizePart, dealType, oldSideArea, oldLandmark, tail] = shortMatch;
+        const cleanTail = tail ? ` ${tail.trim()}` : '';
+        formattedDescription = `Location / Landmark: ${oldLandmark.trim()} • Side Area: ${oldSideArea.trim()}. ${sizePart.trim()} available for ${dealType}.${cleanTail}`;
+      }
+    }
+  }
+
+  return {
+    landmark: hasDistinctLandmark ? landmark : '',
+    sideArea: sideAreaLabel,
+    primaryBadgeText,
+    fullLocationLine,
+    formattedDescription
+  };
+}
+
 export function getPropertyShareUrl(propertyId) {
   const origin = typeof window !== 'undefined' && window.location?.origin
     ? window.location.origin
@@ -1208,13 +1287,14 @@ export function getPropertyShareUrl(propertyId) {
 export function getPropertyShareText(property) {
   if (!property) return '';
   const areaInfo = formatPropertyAreaInfo(property);
+  const locInfo = formatPropertyLocationDisplay(property);
   const priceLabel = formatIndianPriceLabel(property.price, property.purpose) || property.pricePerUnit || '';
   const url = getPropertyShareUrl(property.id);
   const lines = [
     `*${property.title || 'Property in Gurdaspur'}*`,
     property.purpose === 'rent' ? '🏠 For Rent' : '🏡 For Sale',
     areaInfo?.areaText ? `📐 Area: ${areaInfo.areaText}` : '',
-    property.location ? `📍 Location: ${property.cityArea || `${property.location}, Gurdaspur`}` : '',
+    locInfo?.fullLocationLine ? `📍 Location: ${locInfo.fullLocationLine}` : '',
     priceLabel ? `💰 Price: ${priceLabel}` : '',
     `🔗 Direct Link: ${url}`
   ].filter(Boolean);

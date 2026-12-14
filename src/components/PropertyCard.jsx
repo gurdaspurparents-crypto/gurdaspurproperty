@@ -18,7 +18,7 @@ import {
   Check,
   Copy
 } from 'lucide-react';
-import { formatPropertyAreaInfo, sharePropertyOnWhatsApp, copyPropertyShareLink } from '../utils/storage';
+import { formatPropertyAreaInfo, formatPropertyLocationDisplay, sharePropertyOnWhatsApp, copyPropertyShareLink } from '../utils/storage';
 
 export default function PropertyCard({ 
   property, 
@@ -102,8 +102,9 @@ export default function PropertyCard({
 
   const estimatedEmi = calculateEstimatedEmi(property.price, property.purpose);
 
+  const locInfo = formatPropertyLocationDisplay(property);
   const whatsappMessage = encodeURIComponent(
-    `Hello Gurdaspur Property! I am interested in:\n\n*${property.title}*\n• Property ID: ${property.id}\n• Location: ${property.location} (${property.cityArea})\n• Size: ${property.size} ${property.unit}\n• Price: ${property.pricePerUnit || formatPrice(property.price, property.purpose)}\n\nPlease share the exact Google Maps location, registry verification papers & site visit timing.`
+    `Hello Gurdaspur Property! I am interested in:\n\n*${property.title}*\n• Property ID: ${property.id}\n• Location: ${locInfo.fullLocationLine}\n• Size: ${property.size} ${property.unit}\n• Price: ${property.pricePerUnit || formatPrice(property.price, property.purpose)}\n\nPlease share the exact Google Maps location, registry verification papers & site visit timing.`
   );
 
   return (
@@ -237,12 +238,15 @@ export default function PropertyCard({
       <div className="p-6 flex-1 flex flex-col justify-between">
         <div>
           {/* Locality & Category */}
-          <div className="flex items-center justify-between text-xs text-slate-500 mb-2.5 font-medium">
-            <span className="flex items-center gap-1 text-emerald-800 font-extrabold bg-emerald-50 px-2.5 py-1 rounded-lg">
-              <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-              {property.location}
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-2.5 font-medium">
+            <span
+              className="flex items-center gap-1 text-emerald-800 font-extrabold bg-emerald-50 px-2.5 py-1 rounded-lg max-w-[72%] truncate"
+              title={locInfo.fullLocationLine}
+            >
+              <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span className="truncate">{locInfo.primaryBadgeText}</span>
             </span>
-            <span className="capitalize text-slate-600 font-bold text-[11px]">
+            <span className="capitalize text-slate-600 font-bold text-[11px] shrink-0">
               {property.category === 'kothi' ? 'Independent Villa' : property.category}
             </span>
           </div>
@@ -257,7 +261,7 @@ export default function PropertyCard({
           </h3>
 
           <p className="text-xs text-slate-500 line-clamp-2 mb-4 leading-relaxed">
-            {property.description}
+            {locInfo.formattedDescription || property.description}
           </p>
 
           {/* Specs Matrix */}

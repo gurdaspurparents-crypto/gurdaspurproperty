@@ -31,6 +31,7 @@ import { sendPropertyPostNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
 import PropertyDocumentsSection from './PropertyDocumentsSection';
 import PropertyMediaSection from './PropertyMediaSection';
+import LocalitySelectInput from './LocalitySelectInput';
 
 export default function PostPropertyModal({ isOpen, onClose, settings, customerUser }) {
   const [uploadedImages, setUploadedImages] = useState([]);
@@ -206,7 +207,7 @@ export default function PostPropertyModal({ isOpen, onClose, settings, customerU
       locality: formData.locality,
       subArea: formData.subArea,
       exactLocation: formData.exactLocation || 'Shared on Call/WhatsApp',
-      title: propertyParams.title?.trim() || `${effectiveSize} ${propertyParams.unit || formData.unit} ${formData.category} in ${formData.locality}`,
+      title: propertyParams.title?.trim() || `${effectiveSize} ${propertyParams.unit || formData.unit} ${formData.category} at ${formData.subArea?.trim() || formData.locality}`,
       size: `${effectiveSize} ${propertyParams.unit || formData.unit}`,
       unit: propertyParams.unit || formData.unit,
       frontWidth: propertyParams.frontWidth || '',
@@ -274,7 +275,7 @@ export default function PostPropertyModal({ isOpen, onClose, settings, customerU
       `• Role: ${formData.ownerRole}\n\n` +
       `📍 *Location:*\n` +
       `• Address / Khasra: ${formData.exactLocation || 'Shared on Call'}\n` +
-      `• Locality: ${formData.locality} (${formData.subArea || 'Gurdaspur'})\n\n` +
+      `• Location / Landmark: ${formData.subArea || 'Gurdaspur'} • Side Area: ${formData.locality}\n\n` +
       `📐 *Property Specs:*\n` +
       `• Listing: ${formData.purpose === 'sell' ? 'For Sale' : 'For Rent'}\n` +
       `• Category: ${formData.category.toUpperCase()}\n` +
@@ -461,36 +462,30 @@ export default function PostPropertyModal({ isOpen, onClose, settings, customerU
                   </div>
                 </div>
 
-                {/* Locality & Landmark */}
+                {/* Location / Landmark First, then Side Area */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
                       <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                      Locality / Area *
-                    </label>
-                    <select
-                      value={formData.locality}
-                      onChange={(e) => setFormData({ ...formData, locality: e.target.value })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
-                    >
-                      {GURDASPUR_LOCALITIES.filter(l => l !== 'All Localities').map((loc) => (
-                        <option key={loc} value={loc}>
-                          {loc}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Colony / Landmark Name
+                      Location / Landmark (Colony / Street)
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. Near St. Soldier School / Civil Lines"
+                      placeholder="e.g. Near St. Soldier School / Raj Palace"
                       value={formData.subArea}
                       onChange={(e) => setFormData({ ...formData, subArea: e.target.value })}
                       className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <LocalitySelectInput
+                      value={formData.locality}
+                      onChange={(val) => setFormData({ ...formData, locality: val })}
+                      label="Side Area / Road (Editable) *"
+                      placeholder="e.g. Kalanaur Road, Batala"
+                      selectClassName="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                      inputClassName="w-full bg-emerald-50/50 border border-emerald-400 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 focus:outline-none"
                     />
                   </div>
                 </div>

@@ -40,7 +40,7 @@ import {
   ChevronRight,
   ZoomIn
 } from 'lucide-react';
-import { addLead, formatPropertyAreaInfo, sharePropertyOnWhatsApp, copyPropertyShareLink } from '../utils/storage';
+import { addLead, formatPropertyAreaInfo, formatPropertyLocationDisplay, sharePropertyOnWhatsApp, copyPropertyShareLink } from '../utils/storage';
 import { sendCustomerInquiryNotification } from '../utils/notificationService';
 
 export default function PropertyDetailModal({ 
@@ -147,8 +147,9 @@ export default function PropertyDetailModal({
 
   const loanInfo = calculateLoanBreakdown(property.price, property.purpose);
 
+  const locInfo = formatPropertyLocationDisplay(property);
   const whatsappMessage = encodeURIComponent(
-    `Hello! I am interested in ${property.title} (ID: ${property.id}) located at ${property.cityArea || property.location}.\nPrice: ${property.pricePerUnit || formatPrice(property.price, property.purpose)}.\nPlease arrange a site visit and share details.`
+    `Hello! I am interested in ${property.title} (ID: ${property.id}) located at ${locInfo.fullLocationLine}.\nPrice: ${property.pricePerUnit || formatPrice(property.price, property.purpose)}.\nPlease arrange a site visit and share details.`
   );
 
   const isResidential = property.category === 'kothi' || property.category === 'room' || property.category === 'rent' || Boolean(property.bedrooms);
@@ -442,8 +443,8 @@ export default function PropertyDetailModal({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
             <div>
               <div className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold mb-1">
-                <MapPin className="w-4 h-4 text-emerald-600" />
-                <span>{property.cityArea || `${property.location}, Gurdaspur`}</span>
+                <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{locInfo.fullLocationLine}</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-bold font-['Outfit'] text-slate-900">
                 {property.title}
@@ -737,7 +738,7 @@ export default function PropertyDetailModal({
               Property Description & Highlights
             </h3>
             <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line bg-slate-50/50 p-4 rounded-xl border border-slate-100">
-              {property.description}
+              {locInfo.formattedDescription || property.description}
             </p>
           </div>
 

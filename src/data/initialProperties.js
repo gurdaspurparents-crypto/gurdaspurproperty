@@ -281,10 +281,18 @@ export const GURDASPUR_LOCALITIES = [
   "Hanuman Chowk",
   "Dinanagar Bypass",
   "Batala Road",
+  "Kalanaur Road",
   "Behrampur Road",
   "Kahnuwan Road",
+  "Pathankot Road",
+  "Qadian Road",
+  "Doranga Road",
   "Sadar Bazar & City Center",
-  "Dhariwal Area"
+  "Dhariwal Area",
+  "Dinanagar",
+  "Batala",
+  "Kahnuwan",
+  "Sujjanpur"
 ];
 
 export const LOCALITY_TRENDS = [

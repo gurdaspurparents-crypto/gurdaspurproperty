@@ -39,6 +39,7 @@ import { sendFieldSurveyNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
 import PropertyDocumentsSection from './PropertyDocumentsSection';
 import PropertyMediaSection from './PropertyMediaSection';
+import LocalitySelectInput from './LocalitySelectInput';
 
 export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogout }) {
   // Executive Identity
@@ -282,7 +283,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
         ? propertyParams.size
         : `${catDefaults.size} ${catDefaults.unit}`);
     const catLabel = category === 'commercial' ? 'Shop / Commercial' : category === 'plot' ? 'Plot' : category === 'kothi' ? 'Kothi / House' : category === 'land' ? 'Land' : 'Room Set';
-    const finalTitle = propertyParams.title?.trim() || `${rawSize} ${catLabel} for ${purpose === 'rent' ? 'Rent' : 'Sale'} in ${locality}`;
+    const finalTitle = propertyParams.title?.trim() || `${rawSize} ${catLabel} for ${purpose === 'rent' ? 'Rent' : 'Sale'} at ${subArea.trim() || locality}`;
     const finalDimensions = propertyParams.frontWidth && propertyParams.depth 
       ? `${propertyParams.frontWidth} Front × ${propertyParams.depth} Depth` 
       : dimensions.trim();
@@ -474,7 +475,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
               Survey Successfully Recorded!
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 max-w-sm mx-auto mt-1 leading-relaxed">
-              Great work, <strong>{surveyorName}</strong>! The property details for <strong>{ownerName}</strong> in <strong>{locality}</strong> have been logged with GPS proof and photos.
+              Great work, <strong>{surveyorName}</strong>! The property details for <strong>{ownerName}</strong> at <strong>{subArea || locality}</strong>{subArea && locality ? ` (${locality})` : ''} have been logged with GPS proof and photos.
             </p>
           </div>
 
@@ -534,7 +535,8 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
               href={`https://wa.me/918146526257?text=${encodeURIComponent(
                 `📋 *FIELD PROPERTY SURVEY LOGGED*\n\n` +
                 `👤 *Surveyor:* ${surveyorName} (${surveyorPhone || 'Field Team'})\n` +
-                `📍 *Locality:* ${locality} (${subArea || 'Gurdaspur'})\n` +
+                `📍 *Location / Landmark:* ${subArea || 'Gurdaspur'}\n` +
+                `🛣️ *Side Area:* ${locality}\n` +
                 `🏠 *Exact Location:* ${exactLocation || 'Recorded on-site'}\n` +
                 `👤 *Landlord:* ${ownerName} (📞 ${ownerPhone})\n` +
                 `📐 *Specs:* ${propertyParams.size || ''} ${category.toUpperCase()} (${purpose === 'rent' ? 'For Rent' : 'For Sale'})\n` +
@@ -1120,30 +1122,25 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Gurdaspur Locality / Area *
-                </label>
-                <select
-                  value={locality}
-                  onChange={(e) => setLocality(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
-                >
-                  {GURDASPUR_LOCALITIES.filter(l => l !== 'All Localities').map((loc) => (
-                    <option key={loc} value={loc}>{loc}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Street / Colony / Landmark *
+                  Location / Landmark (Street / Colony) *
                 </label>
                 <input
                   type="text"
                   required
                   value={subArea}
                   onChange={(e) => setSubArea(e.target.value)}
-                  placeholder="e.g. Street 4, Near Tibri Gurudwara"
+                  placeholder="e.g. Kalanaur Road, Near Raj Palace"
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 font-medium"
+                />
+              </div>
+
+              <div>
+                <LocalitySelectInput
+                  value={locality}
+                  onChange={setLocality}
+                  label="Side Area / Road (Editable) *"
+                  placeholder="Type Side Area / Town (e.g. Kalanaur Road, Batala)"
+                  required
                 />
               </div>
             </div>
