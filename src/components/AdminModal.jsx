@@ -66,6 +66,8 @@ import {
   uploadImageToCloudOrDataUrl,
   uploadVideoToCloud,
   formatPropertyAreaInfo,
+  formatCitySuffix,
+  hasNonGurdaspurCityName,
   computeSqftFromArea,
   formatIndianPriceLabel,
   sharePropertyOnWhatsApp,
@@ -574,14 +576,15 @@ export default function AdminModal({
       ? (cat === 'room' ? '1 Room Set' : cat === 'commercial' ? (survey.coveredArea || '250') : cat === 'land' ? '2' : '10')
       : rawSize;
 
-    const sizeHasUnit = /marla|kanal|gaj|acre|sq|room|bhk|yard|ft/i.test(String(sizeStr));
-    const displaySize = sizeHasUnit ? String(sizeStr) : `${sizeStr} ${resolvedUnit}`.trim();
+    const sizeHasUnit = /marla|mrle|marle|marlay|kanal|gaj|acre|sq|room|bhk|yard|ft/i.test(String(sizeStr));
+    const displaySize = sizeHasUnit ? String(sizeStr).replace(/\bmrle\b|\bmarle\b|\bmarlay\b/gi, 'Marla') : `${sizeStr} ${resolvedUnit}`.trim();
     const numericSize = parseFloat(sizeStr) || 0;
-    const computedSqft = parseFloat(survey.coveredArea) || Number(survey.sqft) || (
-      numericSize > 0
-        ? Math.round(numericSize * (resolvedUnit === 'Kanal' ? 5445 : resolvedUnit === 'Marla' ? 225 : resolvedUnit === 'Sq. Yard' || resolvedUnit === 'Gaj' ? 9 : resolvedUnit === 'Acre' ? 43560 : 1))
-        : (cat === 'room' ? 375 : 2250)
-    );
+    const areaDerivedSqft = computeSqftFromArea(sizeStr, resolvedUnit, survey.frontWidth, survey.depth);
+    const rawCovered = parseFloat(survey.coveredArea) || 0;
+    const isStaleCovered = rawCovered === 2250 && areaDerivedSqft > 0 && areaDerivedSqft !== 2250;
+    const computedSqft = (!isStaleCovered && rawCovered > 0)
+      ? rawCovered
+      : (areaDerivedSqft || Number(survey.sqft) || (cat === 'room' ? 375 : 2250));
 
     let newId = `GP-${Math.floor(100 + Math.random() * 900)}`;
     while (usedIdsSet.has(newId) || properties.some(p => p.id === newId)) {
@@ -608,10 +611,14 @@ export default function AdminModal({
       ? survey.title
       : `${displaySize} ${catLabel} for ${isRent ? 'Rent' : 'Sale'} at ${primaryPlace}`;
 
-    const sideAreaLabel = survey.locality ? `${survey.locality}, Gurdaspur` : 'Gurdaspur';
+    const hasExternalCityInSub = hasNonGurdaspurCityName(survey.subArea);
+    const cleanLocality = String(survey.locality || '').trim();
+    const sideAreaLabel = cleanLocality
+      ? formatCitySuffix(cleanLocality)
+      : (hasExternalCityInSub ? '' : 'Gurdaspur');
     let desc = survey.subArea
-      ? `Location / Landmark: ${survey.subArea} • Side Area: ${sideAreaLabel}. ${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'}. `
-      : `${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${sideAreaLabel}. `;
+      ? `Location / Landmark: ${survey.subArea}${sideAreaLabel ? ` • Side Area: ${sideAreaLabel}` : ''}. ${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'}. `
+      : `${propTitle} available for ${isRent ? 'immediate rent' : 'direct sale'} in ${sideAreaLabel || 'Gurdaspur'}. `;
     if (isRent) {
       if (survey.electricityMeter) desc += `Electricity: ${survey.electricityMeter}. `;
       if (survey.waterSupply) desc += `Water Supply: ${survey.waterSupply}. `;
@@ -675,8 +682,10 @@ export default function AdminModal({
       documents: survey.documents || null,
       nearbyFacilities: survey.nearbyFacilities || [],
       subArea: survey.subArea || '',
-      location: survey.locality || 'Tibri Road',
-      cityArea: survey.subArea ? `${survey.subArea} • ${survey.locality || 'Gurdaspur'}, Gurdaspur` : `${survey.locality || 'Gurdaspur'}, Gurdaspur`,
+      location: cleanLocality || (hasExternalCityInSub ? '' : 'Tibri Road'),
+      cityArea: survey.subArea
+        ? (sideAreaLabel ? `${survey.subArea} • ${sideAreaLabel}` : survey.subArea)
+        : (sideAreaLabel || 'Gurdaspur'),
       ownerName: survey.name || '',
       ownerPhone: survey.phone || '',
       privateAddress: survey.exactLocation || '',

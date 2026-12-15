@@ -238,15 +238,15 @@ export default function PropertyCard({
       <div className="p-6 flex-1 flex flex-col justify-between">
         <div>
           {/* Locality & Category */}
-          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-2.5 font-medium">
+          <div className="flex items-start justify-between gap-2 text-xs text-slate-500 mb-2.5 font-medium">
             <span
-              className="flex items-center gap-1 text-emerald-800 font-extrabold bg-emerald-50 px-2.5 py-1 rounded-lg max-w-[72%] truncate"
+              className="flex items-center gap-1 text-emerald-800 font-extrabold bg-emerald-50 px-2.5 py-1 rounded-lg min-w-0"
               title={locInfo.fullLocationLine}
             >
               <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="truncate">{locInfo.primaryBadgeText}</span>
+              <span className="line-clamp-1">{locInfo.primaryBadgeText}</span>
             </span>
-            <span className="capitalize text-slate-600 font-bold text-[11px] shrink-0">
+            <span className="capitalize text-slate-600 font-bold text-[11px] shrink-0 pt-1">
               {property.category === 'kothi' ? 'Independent Villa' : property.category}
             </span>
           </div>

@@ -291,6 +291,10 @@ export const GURDASPUR_LOCALITIES = [
   "Dhariwal Area",
   "Dinanagar",
   "Batala",
+  "Pathankot",
+  "Jalandhar",
+  "Amritsar",
+  "Hoshiarpur",
   "Kahnuwan",
   "Sujjanpur"
 ];

@@ -30,10 +30,12 @@ import {
   MessageCircle,
   RefreshCcw,
   Download,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Edit3,
+  X
 } from 'lucide-react';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
-import { addLead, getLeads, getProperties, pushCloudData, syncCloudData, formatIndianPriceLabel, computeSqftFromArea } from '../utils/storage';
+import { addLead, updateLead, getLeads, getProperties, saveProperties, pushCloudData, syncCloudData, formatIndianPriceLabel, computeSqftFromArea, formatCitySuffix, hasNonGurdaspurCityName } from '../utils/storage';
 import { exportAllDataToExcel } from '../utils/excelExport';
 import { sendFieldSurveyNotification } from '../utils/notificationService';
 import PropertyParametersSection from './PropertyParametersSection';
@@ -52,6 +54,9 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
   const [isSyncingPhone, setIsSyncingPhone] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [phoneSurveysCount, setPhoneSurveysCount] = useState(0);
+  const [surveysList, setSurveysList] = useState([]);
+  const [showSurveyList, setShowSurveyList] = useState(false);
+  const [editingSurveyId, setEditingSurveyId] = useState(null);
 
   const handleDownloadExcel = async () => {
     setIsExportingExcel(true);
@@ -86,11 +91,13 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
         if (active) {
           const myLocalSurveys = localAll.filter(l => l.isSurvey || l.type === 'field_survey');
           setPhoneSurveysCount(myLocalSurveys.length);
+          setSurveysList(myLocalSurveys);
         }
         const { leads: merged } = await syncCloudData();
         if (active && Array.isArray(merged)) {
           const mySurveys = merged.filter(l => l.isSurvey || l.type === 'field_survey');
           setPhoneSurveysCount(mySurveys.length);
+          setSurveysList(mySurveys);
         }
       } catch (e) {
         console.warn("Auto-sync error on executive portal load:", e);
@@ -107,7 +114,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
   // Property Details
   const [purpose, setPurpose] = useState('rent'); // 'rent' | 'sell'
   const [category, setCategory] = useState('room'); // 'room' | 'kothi' | 'plot' | 'commercial' | 'land'
-  const [locality, setLocality] = useState('Tibri Road');
+  const [locality, setLocality] = useState('');
   const [subArea, setSubArea] = useState(''); // Landmark / Street / Colony
   const [exactLocation, setExactLocation] = useState(''); // House No. / Shop No. (Confidential)
   
@@ -128,7 +135,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
       return { size: '10', unit: 'Marla', frontWidth: '30 Ft', depth: '75 Ft', coveredArea: '' };
     }
     if (cat === 'kothi') {
-      return { size: '10', unit: 'Marla', frontWidth: '30 Ft', depth: '75 Ft', coveredArea: '2250' };
+      return { size: '10', unit: 'Marla', frontWidth: '30 Ft', depth: '75 Ft', coveredArea: '' };
     }
     if (cat === 'commercial') {
       return { size: '250', unit: 'Sq. Ft.', frontWidth: '12 Ft', depth: '25 Ft', coveredArea: '300' };
@@ -283,10 +290,19 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
         ? propertyParams.size
         : `${catDefaults.size} ${catDefaults.unit}`);
     const catLabel = category === 'commercial' ? 'Shop / Commercial' : category === 'plot' ? 'Plot' : category === 'kothi' ? 'Kothi / House' : category === 'land' ? 'Land' : 'Room Set';
-    const finalTitle = propertyParams.title?.trim() || `${rawSize} ${catLabel} for ${purpose === 'rent' ? 'Rent' : 'Sale'} at ${subArea.trim() || locality}`;
+    const cleanLocality = String(locality || '').trim();
+    const cleanSubArea = subArea.trim();
+    const primaryLocText = cleanSubArea || cleanLocality || 'Gurdaspur';
+    const finalTitle = propertyParams.title?.trim() || `${rawSize} ${catLabel} for ${purpose === 'rent' ? 'Rent' : 'Sale'} at ${primaryLocText}`;
     const finalDimensions = propertyParams.frontWidth && propertyParams.depth 
       ? `${propertyParams.frontWidth} Front × ${propertyParams.depth} Depth` 
       : dimensions.trim();
+
+    const rawCovered = parseFloat(propertyParams.coveredArea) || 0;
+    const areaDerivedSqft = computeSqftFromArea(rawSize, rawUnit, propertyParams.frontWidth, propertyParams.depth);
+    const effectiveCovered = (rawCovered === 2250 && areaDerivedSqft > 0 && areaDerivedSqft !== 2250)
+      ? ''
+      : (propertyParams.coveredArea || '');
 
     const surveyData = {
       name: ownerName.trim(),
@@ -300,16 +316,16 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
       surveyorPhone: surveyorPhone.trim(),
       purpose, // 'rent' or 'sell'
       category,
-      locality,
-      subArea: subArea.trim(),
-      exactLocation: exactLocation.trim() || subArea.trim() || locality,
+      locality: cleanLocality,
+      subArea: cleanSubArea,
+      exactLocation: exactLocation.trim() || cleanSubArea || cleanLocality,
       title: finalTitle,
       size: rawSize,
       unit: rawUnit,
       frontWidth: propertyParams.frontWidth || '',
       depth: propertyParams.depth || '',
       dimensions: finalDimensions,
-      coveredArea: propertyParams.coveredArea || '',
+      coveredArea: effectiveCovered,
       openArea: propertyParams.openArea || '',
       bedrooms: propertyParams.bedrooms || '',
       bathrooms: propertyParams.bathrooms || '',
@@ -352,11 +368,84 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
       createdAt: new Date().toISOString()
     };
 
+    if (editingSurveyId) {
+      const existingLead = getLeads().find(l => l.id === editingSurveyId);
+      const editUpdates = {
+        ...surveyData,
+        surveyStatus: existingLead?.surveyStatus || 'pending_approval',
+        status: existingLead?.status || 'pending_approval',
+        createdAt: existingLead?.createdAt || new Date().toISOString()
+      };
+      const updatedLeads = updateLead(editingSurveyId, editUpdates, true);
+      const allProps = getProperties();
+      const targetProp = allProps.find(
+        p => p.id === existingLead?.publishedPropertyId || p.sourceLeadId === editingSurveyId
+      );
+      let nextProps = allProps;
+      if (targetProp) {
+        const cleanImgs = (uploadedImages || [])
+          .map(img => (typeof img === 'string' ? img : (img?.url || img?.dataUrl || '')))
+          .filter(Boolean);
+        const sideLabel = cleanLocality
+          ? formatCitySuffix(cleanLocality)
+          : (hasNonGurdaspurCityName(cleanSubArea) ? '' : 'Gurdaspur');
+        const nextCityArea = cleanSubArea
+          ? (sideLabel ? `${cleanSubArea} • ${sideLabel}` : cleanSubArea)
+          : (sideLabel || 'Gurdaspur');
+        const nextSqft = parseFloat(effectiveCovered) || areaDerivedSqft || targetProp.sqft || 0;
+        const priceNum = parseFloat(expectedPrice) || targetProp.price || 0;
+        nextProps = allProps.map(p => {
+          if (p.id !== targetProp.id) return p;
+          return {
+            ...p,
+            title: finalTitle,
+            category,
+            purpose: purpose === 'rent' ? 'rent' : 'buy',
+            price: priceNum,
+            pricePerUnit: formatIndianPriceLabel(priceNum, purpose === 'rent' ? 'rent' : 'buy') || p.pricePerUnit,
+            size: rawSize,
+            unit: rawUnit,
+            sqft: nextSqft,
+            frontWidth: propertyParams.frontWidth || '',
+            depth: propertyParams.depth || '',
+            dimensions: finalDimensions,
+            roadWidth: propertyParams.roadWidth || roadWidth,
+            facing: propertyParams.facing || facing,
+            subArea: cleanSubArea,
+            location: cleanLocality || (hasNonGurdaspurCityName(cleanSubArea) ? '' : p.location),
+            cityArea: nextCityArea,
+            ownerName: ownerName.trim(),
+            ownerPhone: ownerPhone.trim(),
+            privateAddress: exactLocation.trim() || cleanSubArea,
+            description: `Location / Landmark: ${cleanSubArea || primaryLocText}${sideLabel ? ` • Side Area: ${sideLabel}` : ''}. ${finalTitle} available for ${purpose === 'rent' ? 'immediate rent' : 'direct sale'}.`,
+            images: cleanImgs.length > 0 ? cleanImgs : p.images,
+            imageUrl: cleanImgs[0] || p.imageUrl,
+            videoUrl: videoUrl.trim() || videoFile?.url || p.videoUrl || '',
+            updatedAt: new Date().toISOString()
+          };
+        });
+        await saveProperties(nextProps, true);
+      }
+      const syncRes = await pushCloudData(updatedLeads, nextProps);
+      const updatedSurveys = updatedLeads.filter(l => l.isSurvey || l.type === 'field_survey');
+      setSurveysList(updatedSurveys);
+      setPhoneSurveysCount(updatedSurveys.length);
+      setLastSurveyId(editingSurveyId);
+      setCloudSynced(!!syncRes?.success);
+      setEditingSurveyId(null);
+      if (onSurveySubmitted) onSurveySubmitted(updatedLeads.find(l => l.id === editingSurveyId));
+      setIsSubmitting(false);
+      setSubmitted(true);
+      return;
+    }
+
     // Save into storage leads & sync to cloud
     const saved = await addLead(surveyData);
     setLastSurveyId(saved?.id || 'SURVEY-' + Date.now().toString().slice(-4));
     setCloudSynced(!!saved?.cloudSynced);
-    setPhoneSurveysCount(getLeads().filter(l => l.isSurvey || l.type === 'field_survey').length);
+    const updatedSurveys = getLeads().filter(l => l.isSurvey || l.type === 'field_survey');
+    setSurveysList(updatedSurveys);
+    setPhoneSurveysCount(updatedSurveys.length);
 
     // Send instant email notification to owner (navkiransharma@gmail.com)
     await sendFieldSurveyNotification(surveyData, settings?.email || 'navkiransharma@gmail.com');
@@ -367,11 +456,81 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
     setSubmitted(true);
   };
 
+  const handleLoadSurveyForEdit = (survey) => {
+    if (!survey) return;
+    setEditingSurveyId(survey.id);
+    setShowSurveyList(false);
+    setSubmitted(false);
+    setPurpose(survey.purpose === 'rent' ? 'rent' : 'sell');
+    setCategory(survey.category || 'kothi');
+    setLocality(survey.locality || '');
+    setSubArea(survey.subArea || '');
+    setExactLocation(survey.exactLocation || '');
+    setOwnerName(survey.name || '');
+    setOwnerPhone(survey.phone || '');
+    setAlternatePhone(survey.alternatePhone || '');
+    setOwnerRole(survey.ownerRole || 'Direct Landlord / Owner');
+    setSize(survey.size || '');
+    setDimensions(survey.dimensions || '');
+    setRoadWidth(survey.roadWidth || '30 Feet Wide Road');
+    setFacing(survey.facing || 'East');
+    setPropertyParams(prev => ({
+      ...prev,
+      title: survey.title || '',
+      size: survey.size || prev.size,
+      unit: survey.unit || prev.unit,
+      frontWidth: survey.frontWidth || '',
+      depth: survey.depth || '',
+      coveredArea: survey.coveredArea || '',
+      openArea: survey.openArea || '',
+      facing: survey.facing || 'East',
+      roadWidth: survey.roadWidth || '30 Feet Wide Road',
+      isCorner: !!survey.isCorner,
+      bedrooms: survey.bedrooms || prev.bedrooms,
+      bathrooms: survey.bathrooms || prev.bathrooms,
+      kitchen: survey.kitchen || prev.kitchen,
+      drawingRoom: survey.drawingRoom || prev.drawingRoom,
+      diningRoom: survey.diningRoom || prev.diningRoom,
+      floors: survey.floors || prev.floors,
+      floorNumber: survey.floorNumber || prev.floorNumber,
+      parking: survey.parking || prev.parking,
+      furnishingStatus: survey.furnishingStatus || prev.furnishingStatus,
+      balcony: survey.balcony || prev.balcony,
+      terrace: survey.terrace || prev.terrace,
+      lift: survey.lift || prev.lift,
+      propertyCondition: survey.propertyCondition || prev.propertyCondition,
+      waterSupply: survey.waterSupply || prev.waterSupply,
+      electricity: survey.electricity || prev.electricity,
+      sewerage: survey.sewerage || prev.sewerage,
+      boundaryWall: survey.boundaryWall || prev.boundaryWall,
+      gatedSociety: !!survey.gatedSociety,
+      nearbyFacilities: survey.nearbyFacilities || prev.nearbyFacilities
+    }));
+    if (survey.documents) setDocuments(survey.documents);
+    setExpectedPrice(survey.price ? String(survey.price) : '');
+    setIsNegotiable(survey.isNegotiable !== false);
+    if (survey.securityDeposit) setSecurityDeposit(survey.securityDeposit);
+    if (survey.electricityMeter) setElectricityMeter(survey.electricityMeter);
+    if (survey.waterSupply) setWaterSupply(survey.waterSupply);
+    if (survey.parking) setParking(survey.parking);
+    if (survey.tenantPreference) setTenantPreference(survey.tenantPreference);
+    if (survey.kitchenWashroom) setKitchenWashroom(survey.kitchenWashroom);
+    if (survey.availableFrom) setAvailableFrom(survey.availableFrom);
+    setNotes(survey.notes || '');
+    setUploadedImages(Array.isArray(survey.images) ? survey.images : []);
+    setVideoUrl(survey.videoUrl || survey.videoFile?.url || '');
+    setGpsLocation(survey.gpsCoordinates || null);
+    setGoogleMapsUrl(survey.googleMapsUrl || '');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleResetForNext = () => {
     setSubmitted(false);
+    setEditingSurveyId(null);
     setOwnerName('');
     setOwnerPhone('');
     setAlternatePhone('');
+    setLocality('');
     setSubArea('');
     setExactLocation('');
     setExpectedPrice('');
@@ -427,6 +586,19 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => setShowSurveyList((prev) => !prev)}
+            className={`px-3.5 py-1.5 font-extrabold rounded-xl cursor-pointer text-xs flex items-center gap-1.5 shadow-sm transition-all ${
+              showSurveyList
+                ? 'bg-amber-400 text-slate-950'
+                : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+            }`}
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>Edit Surveys ({surveysList.length})</span>
+          </button>
+
+          <button
+            type="button"
             disabled={isExportingExcel}
             onClick={handleDownloadExcel}
             className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-extrabold rounded-xl cursor-pointer text-xs flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-60"
@@ -441,7 +613,12 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
               disabled={isSyncingPhone}
               onClick={async () => {
                 setIsSyncingPhone(true);
-                await syncCloudData();
+                const { leads: syncedLeads } = await syncCloudData();
+                if (Array.isArray(syncedLeads)) {
+                  const sList = syncedLeads.filter(l => l.isSurvey || l.type === 'field_survey');
+                  setSurveysList(sList);
+                  setPhoneSurveysCount(sList.length);
+                }
                 const res = await pushCloudData();
                 setIsSyncingPhone(false);
                 if (res?.success) {
@@ -459,6 +636,82 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
           )}
         </div>
       </div>
+
+      {/* Collapsible Submitted Surveys List for Executive Editing */}
+      {showSurveyList && (
+        <div className="bg-white border border-amber-300 rounded-2xl p-4 mb-4 shadow-md space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div>
+              <h3 className="text-xs font-black uppercase text-slate-900 flex items-center gap-1.5">
+                <Edit3 className="w-3.5 h-3.5 text-amber-600" />
+                <span>Submitted Surveys — Tap Edit to Update Location / Area / Photos</span>
+              </h3>
+              <p className="text-[11px] text-slate-500">Kisi bhi survey ko edit karke Location / Landmark, Side Area ya Size update karein</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSurveyList(false)}
+              className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {surveysList.length === 0 ? (
+            <div className="text-xs text-slate-500 py-4 text-center">Abhi tak koi survey saved nahi hai.</div>
+          ) : (
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {surveysList.map((sv) => {
+                const isLive = sv.surveyStatus === 'approved' || sv.status === 'approved';
+                return (
+                  <div
+                    key={sv.id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-slate-900 truncate">
+                        {sv.subArea || sv.locality || sv.title || sv.id}
+                        {sv.subArea && sv.locality ? ` • ${sv.locality}` : ''}
+                      </div>
+                      <div className="text-[11px] text-slate-600 truncate">
+                        {sv.title} • {sv.size} • {sv.name} ({sv.phone})
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5 text-[10px]">
+                        <span className="font-mono text-slate-500">{sv.id}</span>
+                        <span className={`font-bold px-1.5 py-0.5 rounded ${isLive ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {isLive ? 'Approved' : 'Pending'}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSurveyForEdit(sv)}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-[11px] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {editingSurveyId && !submitted && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-2.5 mb-4 flex items-center justify-between gap-2 text-xs">
+          <div className="font-bold text-amber-950">
+            ✏️ Editing Survey <span className="font-mono">{editingSurveyId}</span> — changes save karne par website &amp; Admin queue dono update honge
+          </div>
+          <button
+            type="button"
+            onClick={handleResetForNext}
+            className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 cursor-pointer shrink-0"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
 
       {submitted ? (
         /* Success Confirmation Screen */
@@ -1138,9 +1391,8 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
                 <LocalitySelectInput
                   value={locality}
                   onChange={setLocality}
-                  label="Side Area / Road (Editable) *"
-                  placeholder="Type Side Area / Town (e.g. Kalanaur Road, Batala)"
-                  required
+                  label="Side Area / City (Optional / Editable)"
+                  placeholder="Type City or Road (e.g. Pathankot, Jalandhar, Kalanaur Road)"
                 />
               </div>
             </div>
@@ -1199,7 +1451,7 @@ export default function FieldSurveyPortal({ settings, onSurveySubmitted, onLogou
               ) : (
                 <>
                   <CheckCircle2 className="w-5 h-5" />
-                  <span>SUBMIT PROPERTY SURVEY (FOR APPROVAL)</span>
+                  <span>{editingSurveyId ? 'SAVE & UPDATE SURVEY' : 'SUBMIT PROPERTY SURVEY (FOR APPROVAL)'}</span>
                 </>
               )}
             </button>

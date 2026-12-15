@@ -1,77 +1,64 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { GURDASPUR_LOCALITIES } from '../data/initialProperties';
 
 const PRESET_LOCALITIES = GURDASPUR_LOCALITIES.filter((l) => l !== 'All Localities');
 
 /**
- * Reusable Side Area / Road selector with built-in manual edit/type mode
- * so Field Executives, Admins, and Sellers can either pick a preset Gurdaspur road
- * or type/edit any custom area or town manually.
+ * Shared Side Area / City control with both a quick-pick dropdown AND an
+ * always-visible directly editable text box so Field Executives, Admins, and
+ * Sellers can pick a preset road/city or immediately edit/type any area name.
  */
 export default function LocalitySelectInput({
-  value = 'Tibri Road',
+  value = '',
   onChange,
-  label = 'Side Area / Road *',
-  placeholder = 'e.g. Kalanaur Road, Batala, Doranga',
+  label = 'Side Area / City (Editable)',
+  placeholder = 'Type Side Area / City (e.g. Pathankot, Jalandhar, Kalanaur Road)',
   required = false,
-  selectClassName = 'w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900',
-  inputClassName = 'w-full bg-emerald-50/50 border border-emerald-400 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none',
+  selectClassName = 'w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-800',
+  inputClassName = 'w-full bg-white border border-emerald-400 focus:border-emerald-600 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none',
   labelClassName = 'block text-xs font-bold text-slate-700'
 }) {
   const safeValue = String(value || '');
   const isPreset = PRESET_LOCALITIES.includes(safeValue);
-  const [manualMode, setManualMode] = useState(Boolean(safeValue && !isPreset));
-
-  useEffect(() => {
-    if (safeValue && !PRESET_LOCALITIES.includes(safeValue)) {
-      setManualMode(true);
-    }
-  }, [safeValue]);
 
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <label className={labelClassName}>{label}</label>
-        <button
-          type="button"
-          onClick={() => setManualMode((prev) => !prev)}
-          className="text-[10px] font-extrabold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md transition-colors cursor-pointer shrink-0"
-        >
-          {manualMode ? '📋 Preset List' : '✏️ Edit / Type'}
-        </button>
+        {safeValue && (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            className="text-[10px] font-bold text-slate-500 hover:text-rose-600 px-1.5 py-0.5 rounded transition-colors cursor-pointer shrink-0"
+          >
+            ✕ Clear
+          </button>
+        )}
       </div>
 
-      {manualMode ? (
-        <input
-          type="text"
-          required={required}
-          value={safeValue}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className={inputClassName}
-          autoFocus
-        />
-      ) : (
-        <select
-          value={isPreset ? safeValue : '__custom__'}
-          onChange={(e) => {
-            const next = e.target.value;
-            if (next === '__custom__') {
-              setManualMode(true);
-            } else {
-              onChange(next);
-            }
-          }}
-          className={selectClassName}
-        >
-          {PRESET_LOCALITIES.map((loc) => (
-            <option key={loc} value={loc}>
-              {loc}
-            </option>
-          ))}
-          <option value="__custom__">✏️ Enter Manually (Edit / Custom Area)...</option>
-        </select>
-      )}
+      <select
+        value={isPreset ? safeValue : ''}
+        onChange={(e) => {
+          if (e.target.value) onChange(e.target.value);
+        }}
+        className={selectClassName}
+      >
+        <option value="">-- Quick Pick Road / City (or type below) --</option>
+        {PRESET_LOCALITIES.map((loc) => (
+          <option key={loc} value={loc}>
+            {loc}
+          </option>
+        ))}
+      </select>
+
+      <input
+        type="text"
+        required={required}
+        value={safeValue}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className={inputClassName}
+      />
     </div>
   );
 }

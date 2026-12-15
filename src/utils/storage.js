@@ -15,6 +15,9 @@ const API_SYNC_ENDPOINT = "/api/sync";
 export function formatPropertyArea(size, unit, dimensions = '') {
   const s = String(size ?? '').trim();
   if (!s || s === '0') return dimensions || 'Standard Unit';
+  if (/\bmrle\b|\bmarle\b|\bmarlay\b/i.test(s)) {
+    return s.replace(/\bmrle\b|\bmarle\b|\bmarlay\b/gi, 'Marla').trim();
+  }
   if (/marla|kanal|gaj|acre|sq|room|bhk|yard|ft|shop/i.test(s)) return s;
   return `${s} ${unit || ''}`.trim();
 }
@@ -57,6 +60,7 @@ export function formatPropertyAreaInfo(property) {
 
   let areaText = formatPropertyArea(rawSize, rawUnit, property.dimensions);
   let sqftVal = Number(property.sqft) || 0;
+  const computedFromSize = computeSqftFromArea(rawSize, rawUnit, property.frontWidth, property.depth);
 
   if (isNonRoomType && hasStaleRoomText) {
     const realSqft = dimSqft || coveredSqft;
@@ -68,10 +72,12 @@ export function formatPropertyAreaInfo(property) {
     } else {
       areaText = cat === 'commercial' ? 'Commercial Space' : 'Standard Plot';
     }
+  } else if (sqftVal === 2250 && computedFromSize > 0 && computedFromSize !== 2250) {
+    sqftVal = computedFromSize;
   } else if (sqftVal === 2250 && dimSqft > 0 && dimSqft !== 2250 && /room\s*set|sq/i.test(`${rawSize} ${rawUnit}`)) {
     sqftVal = dimSqft;
-  } else if (!sqftVal && (dimSqft || coveredSqft)) {
-    sqftVal = dimSqft || coveredSqft;
+  } else if (!sqftVal && (computedFromSize || dimSqft || coveredSqft)) {
+    sqftVal = computedFromSize || dimSqft || coveredSqft;
   }
 
   return {
@@ -84,12 +90,13 @@ export function formatPropertyAreaInfo(property) {
 export function computeSqftFromArea(sizeVal, unitVal, frontWidth = '', depth = '') {
   const dimProduct = parseDimProduct('', frontWidth, depth);
   const num = parseFloat(String(sizeVal ?? '').replace(/[^0-9.]/g, '')) || 0;
+  const sLower = String(sizeVal || '').toLowerCase();
   const u = String(unitVal || '').toLowerCase();
-  if (u.includes('kanal')) return num > 0 ? Math.round(num * 5445) : dimProduct;
-  if (u.includes('marla')) return num > 0 ? Math.round(num * 225) : dimProduct;
-  if (u.includes('gaj') || u.includes('yard')) return num > 0 ? Math.round(num * 9) : dimProduct;
-  if (u.includes('acre')) return num > 0 ? Math.round(num * 43560) : dimProduct;
-  if (u.includes('sq')) return num > 0 ? Math.round(num) : dimProduct;
+  if (u.includes('kanal') || sLower.includes('kanal')) return num > 0 ? Math.round(num * 5445) : dimProduct;
+  if (u.includes('marla') || /\bmrle\b|\bmarle\b|\bmarlay\b|\bmarla\b/.test(sLower)) return num > 0 ? Math.round(num * 225) : dimProduct;
+  if (u.includes('gaj') || u.includes('yard') || /\bgaj\b|\byard\b/.test(sLower)) return num > 0 ? Math.round(num * 9) : dimProduct;
+  if (u.includes('acre') || sLower.includes('acre')) return num > 0 ? Math.round(num * 43560) : dimProduct;
+  if (u.includes('sq') || /\bsq\b/.test(sLower)) return num > 0 ? Math.round(num) : dimProduct;
   if (dimProduct > 0) return dimProduct;
   return num > 0 ? Math.round(num * 225) : 0;
 }
@@ -1198,18 +1205,43 @@ export const clearAdminSession = () => {
   }
 };
 
+const EXTERNAL_CITY_NAMES = [
+  'jalandhar', 'pathankot', 'amritsar', 'batala', 'hoshiarpur',
+  'kalanaur', 'dhariwal', 'qadian', 'sujjanpur', 'mukerian',
+  'dasuya', 'tarn taran', 'kapurthala', 'ludhiana', 'chandigarh', 'mohali', 'dinanagar'
+];
+
+const GURDASPUR_ROAD_PRESETS = [
+  'tibri road', 'jail road', 'trimmu road', 'hardochhani road',
+  'hanuman chowk', 'dinanagar bypass', 'batala road', 'behrampur road',
+  'kahnuwan road', 'sadar bazar & city center', 'all localities'
+];
+
+export function hasNonGurdaspurCityName(text) {
+  const t = String(text || '').toLowerCase();
+  return EXTERNAL_CITY_NAMES.some((city) => new RegExp(`\\b${city}\\b`, 'i').test(t));
+}
+
+export function formatCitySuffix(areaText) {
+  const clean = String(areaText || '').trim();
+  if (!clean) return 'Gurdaspur';
+  if (/gurdaspur/i.test(clean) || hasNonGurdaspurCityName(clean)) return clean;
+  return `${clean}, Gurdaspur`;
+}
+
 export function formatPropertyLocationDisplay(property) {
   if (!property) {
     return {
       landmark: '',
       sideArea: 'Gurdaspur',
+      showSideArea: false,
       primaryBadgeText: 'Gurdaspur',
       fullLocationLine: 'Gurdaspur',
       formattedDescription: ''
     };
   }
 
-  const sideArea = String(property.location || '').trim();
+  const rawSideArea = String(property.location || '').trim();
   const rawCityArea = String(property.cityArea || '').trim();
   const rawDesc = String(property.description || '').trim();
 
@@ -1226,7 +1258,7 @@ export function formatPropertyLocationDisplay(property) {
     const cleanedFirst = firstPart.replace(/^Near\s+/i, '').trim();
     if (
       cleanedFirst &&
-      cleanedFirst.toLowerCase() !== sideArea.toLowerCase() &&
+      cleanedFirst.toLowerCase() !== rawSideArea.toLowerCase() &&
       cleanedFirst.toLowerCase() !== 'gurdaspur' &&
       cleanedFirst.toLowerCase() !== 'all localities'
     ) {
@@ -1236,34 +1268,58 @@ export function formatPropertyLocationDisplay(property) {
 
   const hasDistinctLandmark = Boolean(
     landmark &&
-    landmark.toLowerCase() !== sideArea.toLowerCase() &&
+    landmark.toLowerCase() !== rawSideArea.toLowerCase() &&
     landmark.toLowerCase() !== 'gurdaspur'
   );
 
-  const sideAreaLabel = sideArea && sideArea !== 'All Localities' ? sideArea : 'Gurdaspur';
+  // If landmark explicitly names another city (e.g. Jalandhar / Pathankot) while sideArea was a Gurdaspur road default, suppress mismatched road
+  const landmarkHasExternalCity = hasNonGurdaspurCityName(landmark);
+  const sideLower = rawSideArea.toLowerCase();
+  const sideIsGurdaspurPreset = GURDASPUR_ROAD_PRESETS.includes(sideLower);
+  const landmarkMatchesSide = sideLower && landmark.toLowerCase().includes(sideLower.replace(/\s+(road|bypass|area)$/i, '').trim());
+  const suppressMismatchedSideArea = Boolean(
+    hasDistinctLandmark && landmarkHasExternalCity && sideIsGurdaspurPreset && !landmarkMatchesSide
+  );
+
+  const sideAreaLabel = (!rawSideArea || rawSideArea === 'All Localities' || suppressMismatchedSideArea)
+    ? ''
+    : rawSideArea;
+
+  const showSideArea = Boolean(sideAreaLabel && (!hasDistinctLandmark || sideAreaLabel.toLowerCase() !== landmark.toLowerCase()));
+  const sideAreaWithCity = sideAreaLabel ? formatCitySuffix(sideAreaLabel) : '';
+
   const primaryBadgeText = hasDistinctLandmark
-    ? `${landmark} • ${sideAreaLabel}`
-    : sideAreaLabel;
+    ? (showSideArea ? `${landmark} • ${sideAreaLabel}` : landmark)
+    : (sideAreaLabel || 'Gurdaspur');
 
   const fullLocationLine = hasDistinctLandmark
-    ? `${landmark} • ${sideAreaLabel}, Gurdaspur`
-    : (rawCityArea || `${sideAreaLabel}, Gurdaspur`);
+    ? (showSideArea ? `${landmark} • ${sideAreaWithCity}` : landmark)
+    : (sideAreaWithCity || rawCityArea || 'Gurdaspur');
 
-  // Ensure Location / Landmark comes first in auto-generated descriptions
+  // Ensure Location / Landmark comes first in auto-generated descriptions without wrong city/side area
   let formattedDescription = rawDesc;
-  if (rawDesc && hasDistinctLandmark && !/^Location\s*\/\s*Landmark:/i.test(rawDesc)) {
+  if (rawDesc && hasDistinctLandmark) {
     const oldPattern = /^(.+?)\s+available for\s+(immediate rent|direct sale)\s+in\s+([^.]+)\.\s*Location\s*\/\s*Landmark:\s*([^.]+)\.\s*(.*)$/i;
+    const newPattern = /^Location\s*\/\s*Landmark:\s*([^.•]+)\s*•\s*Side Area:\s*([^.]+)\.\s*(.*)$/i;
     const oldMatch = rawDesc.match(oldPattern);
+    const newMatch = rawDesc.match(newPattern);
     if (oldMatch) {
       const [, titlePart, dealType, oldSideArea, oldLandmark, tail] = oldMatch;
       const cleanTail = tail ? ` ${tail.trim()}` : '';
-      formattedDescription = `Location / Landmark: ${oldLandmark.trim()} • Side Area: ${oldSideArea.trim()}. ${titlePart.trim()} available for ${dealType}.${cleanTail}`;
+      const cleanOldLandmark = oldLandmark.trim();
+      const sideText = suppressMismatchedSideArea ? '' : ` • Side Area: ${formatCitySuffix(oldSideArea.replace(/,\s*Gurdaspur$/i, '').trim())}`;
+      formattedDescription = `Location / Landmark: ${cleanOldLandmark}${sideText}. ${titlePart.trim()} available for ${dealType}.${cleanTail}`;
+    } else if (newMatch) {
+      const [, curLandmark, curSideArea, rest] = newMatch;
+      const sideText = suppressMismatchedSideArea ? '' : ` • Side Area: ${formatCitySuffix(curSideArea.replace(/,\s*Gurdaspur$/i, '').trim())}`;
+      formattedDescription = `Location / Landmark: ${curLandmark.trim()}${sideText}. ${rest.trim()}`;
     } else if (/available for (sale|rent) in [^.]+\.\s*Near\s+/i.test(rawDesc)) {
       const shortMatch = rawDesc.match(/^(.+?)\s+available for\s+(sale|rent)\s+in\s+([^.]+)\.\s*Near\s+([^.]+)\.\s*(.*)$/i);
       if (shortMatch) {
         const [, sizePart, dealType, oldSideArea, oldLandmark, tail] = shortMatch;
         const cleanTail = tail ? ` ${tail.trim()}` : '';
-        formattedDescription = `Location / Landmark: ${oldLandmark.trim()} • Side Area: ${oldSideArea.trim()}. ${sizePart.trim()} available for ${dealType}.${cleanTail}`;
+        const sideText = suppressMismatchedSideArea ? '' : ` • Side Area: ${formatCitySuffix(oldSideArea.replace(/,\s*Gurdaspur$/i, '').trim())}`;
+        formattedDescription = `Location / Landmark: ${oldLandmark.trim()}${sideText}. ${sizePart.trim()} available for ${dealType}.${cleanTail}`;
       }
     }
   }
@@ -1271,6 +1327,7 @@ export function formatPropertyLocationDisplay(property) {
   return {
     landmark: hasDistinctLandmark ? landmark : '',
     sideArea: sideAreaLabel,
+    showSideArea,
     primaryBadgeText,
     fullLocationLine,
     formattedDescription
