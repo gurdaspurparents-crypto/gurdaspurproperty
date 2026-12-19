@@ -98,6 +98,8 @@ export default function AdminModal({
   const [pinError, setPinError] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'properties' | 'surveys' | 'leads' | 'id_cards' | 'settings'
   const [dashboardFilter, setDashboardFilter] = useState('all'); // 'all' | 'properties' | 'surveys' | 'leads' | 'pending'
+  const [dashboardPurposeFilter, setDashboardPurposeFilter] = useState('all'); // 'all' | 'sale' | 'rent'
+  const [dashboardCategoryFilter, setDashboardCategoryFilter] = useState('all'); // 'all' | 'commercial' | 'plot' | 'kothi' | 'room' | 'land'
   const [dashboardSearch, setDashboardSearch] = useState('');
   const [surveyFilter, setSurveyFilter] = useState('all'); // 'all' | 'pending' | 'approved'
   const [leadFilter, setLeadFilter] = useState('all'); // 'all' | 'pending' | 'approved'
@@ -1594,14 +1596,34 @@ export default function AdminModal({
                     ? leadRows.filter((row) => row.isPending)
                     : [...propertyRows, ...uniqueLeadRowsForAll];
 
-                const combinedRows = baseRows
+                const purposeFilteredBase = baseRows.filter((row) => {
+                  if (dashboardPurposeFilter === 'sale') return row.purpose !== 'rent';
+                  if (dashboardPurposeFilter === 'rent') return row.purpose === 'rent';
+                  return true;
+                });
+
+                const saleFilterCount = baseRows.filter((row) => row.purpose !== 'rent').length;
+                const rentFilterCount = baseRows.filter((row) => row.purpose === 'rent').length;
+                const catCounts = {
+                  commercial: purposeFilteredBase.filter((r) => (r.category || '').toLowerCase() === 'commercial').length,
+                  plot: purposeFilteredBase.filter((r) => (r.category || '').toLowerCase() === 'plot').length,
+                  kothi: purposeFilteredBase.filter((r) => (r.category || '').toLowerCase() === 'kothi').length,
+                  room: purposeFilteredBase.filter((r) => (r.category || '').toLowerCase() === 'room').length,
+                  land: purposeFilteredBase.filter((r) => (r.category || '').toLowerCase() === 'land').length
+                };
+
+                const combinedRows = purposeFilteredBase
                   .filter((row) => {
+                    if (dashboardCategoryFilter !== 'all' && (row.category || '').toLowerCase() !== dashboardCategoryFilter) {
+                      return false;
+                    }
                     if (!q) return true;
                     const haystack = [
                       row.id,
                       row.linkedLeadId,
                       row.title,
                       row.category,
+                      row.purpose === 'rent' ? 'rent' : 'buy sell sale',
                       row.locality,
                       row.subArea,
                       row.areaDisplay,
@@ -1740,39 +1762,106 @@ export default function AdminModal({
                     </div>
 
                     {/* Search & Quick Filter Pills */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white border border-slate-200 rounded-2xl p-3">
-                      <div className="relative flex-1">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={dashboardSearch}
-                          onChange={(e) => setDashboardSearch(e.target.value)}
-                          placeholder="Search by ID, title, locality, owner name, phone, road width, executive..."
-                          className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white"
-                        />
+                    <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="relative flex-1">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={dashboardSearch}
+                            onChange={(e) => setDashboardSearch(e.target.value)}
+                            placeholder="Search by ID, title, locality, owner name, phone, road width, executive..."
+                            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {[
+                            { id: 'all', label: `All (${propertyRows.length + uniqueLeadRowsForAll.length})` },
+                            { id: 'properties', label: `Live (${propertyRows.length})` },
+                            { id: 'surveys', label: `Surveys (${surveys.length})` },
+                            { id: 'leads', label: `Leads (${webLeads.length})` },
+                            { id: 'pending', label: `Pending (${totalPending})` }
+                          ].map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setDashboardFilter(tab.id)}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition-all ${
+                                dashboardFilter === tab.id
+                                  ? 'bg-indigo-600 text-white shadow-xs'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        {[
-                          { id: 'all', label: `All (${propertyRows.length + uniqueLeadRowsForAll.length})` },
-                          { id: 'properties', label: `Live (${propertyRows.length})` },
-                          { id: 'surveys', label: `Surveys (${surveys.length})` },
-                          { id: 'leads', label: `Leads (${webLeads.length})` },
-                          { id: 'pending', label: `Pending (${totalPending})` }
-                        ].map((tab) => (
+                      {/* Purpose (Buy/Sale, Rent) & Property Type (Commercial, Plot, Kothi, Room, Land) Filters */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 mr-0.5">
+                            Filter:
+                          </span>
+                          {[
+                            { id: 'all', label: `All (${baseRows.length})` },
+                            { id: 'sale', label: `Buy / Sell (${saleFilterCount})` },
+                            { id: 'rent', label: `Rent (${rentFilterCount})` }
+                          ].map((pf) => (
+                            <button
+                              key={pf.id}
+                              type="button"
+                              onClick={() => setDashboardPurposeFilter(pf.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                                dashboardPurposeFilter === pf.id
+                                  ? 'bg-emerald-600 text-white shadow-xs'
+                                  : 'bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100 border border-emerald-200/70'
+                              }`}
+                            >
+                              {pf.label}
+                            </button>
+                          ))}
+
+                          <span className="text-slate-300 mx-0.5">|</span>
+
+                          {[
+                            { id: 'all', label: 'All Types' },
+                            { id: 'commercial', label: `Commercial (${catCounts.commercial})` },
+                            { id: 'plot', label: `Plot (${catCounts.plot})` },
+                            { id: 'kothi', label: `Kothi / House (${catCounts.kothi})` },
+                            { id: 'room', label: `Room Set (${catCounts.room})` },
+                            { id: 'land', label: `Land (${catCounts.land})` }
+                          ].map((cf) => (
+                            <button
+                              key={cf.id}
+                              type="button"
+                              onClick={() => setDashboardCategoryFilter(cf.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                                dashboardCategoryFilter === cf.id
+                                  ? 'bg-slate-900 text-white shadow-xs'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              {cf.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {(dashboardPurposeFilter !== 'all' || dashboardCategoryFilter !== 'all' || dashboardSearch) && (
                           <button
-                            key={tab.id}
                             type="button"
-                            onClick={() => setDashboardFilter(tab.id)}
-                            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition-all ${
-                              dashboardFilter === tab.id
-                                ? 'bg-indigo-600 text-white shadow-xs'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                            }`}
+                            onClick={() => {
+                              setDashboardPurposeFilter('all');
+                              setDashboardCategoryFilter('all');
+                              setDashboardSearch('');
+                            }}
+                            className="text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1 rounded-lg cursor-pointer shrink-0"
                           >
-                            {tab.label}
+                            Reset ({combinedRows.length})
                           </button>
-                        ))}
+                        )}
                       </div>
                     </div>
 
